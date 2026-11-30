@@ -212,14 +212,14 @@ export const MobileMenuDrawer: React.FC<MobileMenuDrawerProps> = ({
           {/* 1) Top Section: User Profile Card with Live Synchronized Cover Theme & SVG Patterns */}
           <div 
             id="mobile-drawer-cover-header"
-            className="p-3.5 sm:p-4 rounded-2xl text-white shadow-md border border-indigo-400/30 overflow-hidden relative transition-all duration-300"
+            className="p-3.5 sm:p-4 rounded-2xl bg-slate-900 text-white shadow-md border border-indigo-400/30 overflow-hidden relative transition-all duration-300"
             style={getCoverBackgroundStyle(progress.coverTheme)}
           >
             {/* Live Synchronized SVG Pattern Layer */}
             <CoverPatternLayer coverTheme={progress.coverTheme} />
 
             {/* Ambient Pi (π) Symbol Watermark */}
-            <CoverWatermarkPi sizeClass="w-24 h-24" opacity={0.12} />
+            <CoverWatermarkPi sizeClass="w-24 h-24" coverTheme={progress.coverTheme} />
 
             {/* Ambient Lighting & Glow Vignette */}
             <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/20 to-transparent pointer-events-none" />

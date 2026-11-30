@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { 
-  Volume2, 
   RotateCw, 
   ChevronLeft, 
   ChevronRight, 
@@ -13,7 +12,15 @@ import {
 } from 'lucide-react';
 import { VocabItem, DifficultyLevel, UserProgress } from '../types';
 import { getAllVocab } from '../utils/customContentStorage';
-import { speakEnglish } from '../utils/audio';
+import {
+  speakEnglish,
+  subscribeAudioPrefs,
+  getVoiceType,
+  setVoiceType as persistVoiceType,
+  getSpeechRate,
+  setSpeechRate as persistSpeechRate,
+} from '../utils/audio';
+import { AudioControlWithPopover, VoiceType } from './AudioControlWithPopover';
 import { resolveDisplayPhonetic } from '../utils/phonetics';
 import { ANIMAL_IMAGE_MAP, cleanAnimalKhmer } from '../utils/quizIllustrationResolver';
 import { isAlwaysKhmerDomain, isNumberDomain, shouldDisplayKhmer } from '../utils/translationRules';
@@ -94,9 +101,24 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
     }
   };
 
-  const handleAudio = (e: React.MouseEvent, text: string) => {
-    e.stopPropagation();
-    speakEnglish(text, progress.speechRate);
+  const [speechRate, setSpeechRate] = useState<number>(() => getSpeechRate());
+  const [voiceType, setVoiceType] = useState<VoiceType>(() => getVoiceType());
+
+  useEffect(() => {
+    return subscribeAudioPrefs((prefs) => {
+      setSpeechRate(prefs.rate);
+      setVoiceType(prefs.voice);
+    });
+  }, []);
+
+  const handleChangeSpeechRate = (rate: number) => {
+    setSpeechRate(rate);
+    persistSpeechRate(rate);
+  };
+
+  const handleChangeVoiceType = (nextVoice: VoiceType) => {
+    setVoiceType(nextVoice);
+    persistVoiceType(nextVoice);
   };
 
   const isEn = progress.appLanguage === 'en';
@@ -287,15 +309,17 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
                 </button>
               )}
 
-              <button
-                id="btn-flashcard-audio"
-                onClick={(e) => handleAudio(e, currentItem.english)}
-                className="p-2 rounded-xl text-white shadow-xs transition-colors cursor-pointer hover:opacity-90 active:scale-95"
-                style={{ background: 'var(--theme-gradient)' }}
+              <AudioControlWithPopover
+                playButtonId="btn-flashcard-audio"
+                align="right"
+                stopPropagation
+                speed={speechRate}
+                onChangeSpeed={handleChangeSpeechRate}
+                voice={voiceType}
+                onChangeVoice={handleChangeVoiceType}
+                onPlay={({ rate, voice }) => speakEnglish(currentItem.english, rate, voice)}
                 title="Listen to pronunciation"
-              >
-                <Volume2 className="w-4 h-4" />
-              </button>
+              />
 
               <button
                 onClick={(e) => {
@@ -340,15 +364,18 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
                     <div className="text-3xl sm:text-4xl font-extrabold text-slate-900 dark:text-white tracking-tight">
                       {currentItem.english}
                     </div>
-                    <button
-                      id="btn-flashcard-word-audio"
-                      onClick={(e) => handleAudio(e, currentItem.english)}
-                      className="p-2 rounded-xl text-white shadow-xs transition-colors cursor-pointer hover:opacity-90 active:scale-95 shrink-0"
-                      style={{ background: 'var(--theme-gradient)' }}
+                    <AudioControlWithPopover
+                      compact
+                      speakerOnly
+                      stopPropagation
+                      playButtonId="btn-flashcard-word-audio"
+                      speed={speechRate}
+                      onChangeSpeed={handleChangeSpeechRate}
+                      voice={voiceType}
+                      onChangeVoice={handleChangeVoiceType}
+                      onPlay={({ rate, voice }) => speakEnglish(currentItem.english, rate, voice)}
                       title="Listen to pronunciation"
-                    >
-                      <Volume2 className="w-4 h-4" />
-                    </button>
+                    />
                   </div>
                   <div className="font-mono text-sm sm:text-base text-slate-500 dark:text-slate-400 font-medium">
                     {currentItem.phonetic}
@@ -446,14 +473,18 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
                         {grp.exampleEn && (
                           <div className="flex items-center justify-between text-slate-800 dark:text-white font-medium">
                             <span className="vocab-example-en italic text-slate-800 dark:text-white">"{grp.exampleEn}"</span>
-                            <button
-                              type="button"
-                              onClick={(e) => handleAudio(e, grp.exampleEn)}
-                              className="text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 p-0.5 cursor-pointer shrink-0 ml-1.5"
+                            <AudioControlWithPopover
+                              compact
+                              speakerOnly
+                              align="right"
+                              stopPropagation
+                              speed={speechRate}
+                              onChangeSpeed={handleChangeSpeechRate}
+                              voice={voiceType}
+                              onChangeVoice={handleChangeVoiceType}
+                              onPlay={({ rate, voice }) => speakEnglish(grp.exampleEn, rate, voice)}
                               title="Listen to example sentence"
-                            >
-                              <Volume2 className="w-3.5 h-3.5" />
-                            </button>
+                            />
                           </div>
                         )}
                         {displayCardKhmer && grp.exampleKh && (
@@ -484,15 +515,20 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
                   {(currentItem.exampleEn || (displayCardKhmer && currentItem.exampleKh)) && (
                     <div className="vocab-example-box bg-slate-50/80 dark:bg-[#0F172A] p-3 rounded-xl border border-slate-200 dark:border-slate-800/80 text-xs text-left space-y-1">
                       {currentItem.exampleEn && (
-                        <div className="flex items-center justify-between text-slate-800 dark:text-white font-semibold">
+                        <div className="flex items-center justify-between gap-2 text-slate-800 dark:text-white font-semibold">
                           <span className="vocab-example-en text-slate-800 dark:text-white">"{currentItem.exampleEn}"</span>
-                          <button
-                            type="button"
-                            onClick={(e) => handleAudio(e, currentItem.exampleEn)}
-                            className="text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 p-1 cursor-pointer"
-                          >
-                            <Volume2 className="w-3.5 h-3.5" />
-                          </button>
+                          <AudioControlWithPopover
+                            compact
+                            speakerOnly
+                            align="right"
+                            stopPropagation
+                            speed={speechRate}
+                            onChangeSpeed={handleChangeSpeechRate}
+                            voice={voiceType}
+                            onChangeVoice={handleChangeVoiceType}
+                            onPlay={({ rate, voice }) => speakEnglish(currentItem.exampleEn!, rate, voice)}
+                            title="Listen to example sentence"
+                          />
                         </div>
                       )}
                       {displayCardKhmer && currentItem.exampleKh && (

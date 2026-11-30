@@ -18,11 +18,11 @@ import {
   PlayCircle,
   SkipForward,
   Trophy,
-  Volume2,
   XCircle,
 } from 'lucide-react';
 import { DifficultyLevel, QuizHistoryEntry } from '../types';
 import { speakEnglish } from '../utils/audio';
+import { AudioControlWithPopover } from './AudioControlWithPopover';
 import { getLevelPassThreshold } from '../utils/brandConfig';
 import {
   isAlwaysKhmerDomain,
@@ -118,6 +118,8 @@ async function renderHtmlToA4Pdf(htmlContent: string, filename: string): Promise
       backgroundColor: '#ffffff',
       width,
       height,
+      skipFonts: true,
+      fontEmbedCSS: '',
     });
 
     const pdf = new jsPDF({
@@ -1096,14 +1098,13 @@ export const QuizAnswerReviewView: React.FC<QuizAnswerReviewViewProps> = ({
                 <div className="flex items-center gap-2">
                   {statusBadge}
                   {speechText && (
-                    <button
-                      type="button"
-                      onClick={() => speakEnglish(speechText, speechRate)}
-                      className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-indigo-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition cursor-pointer"
+                    <AudioControlWithPopover
+                      compact
+                      speakerOnly
+                      align="right"
+                      onPlay={({ rate, voice }) => speakEnglish(speechText, rate, voice)}
                       title={isEn ? 'Listen to question' : 'ស្តាប់សំណួរ'}
-                    >
-                      <Volume2 className="w-3.5 h-3.5" />
-                    </button>
+                    />
                   )}
                 </div>
               </div>

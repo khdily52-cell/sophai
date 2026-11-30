@@ -105,6 +105,8 @@ export const COVER_TONES: Array<{ id: CoverTone; nameKh: string; nameEn: string;
 export const DEFAULT_USER_COVER: UserCoverConfig = {
   type: 'gradient',
   value: 'linear-gradient(135deg, #78350f 0%, #b45309 35%, #d97706 70%, #fef08a 100%)',
+  coverOpacity: 1,
+  piOpacity: 0.13,
   patternOverlay: 'sacred-geometry',
   patternOpacity: 0.6,
   patternBlendMode: 'overlay',
@@ -114,6 +116,10 @@ export const DEFAULT_USER_COVER: UserCoverConfig = {
 
 export function getCoverBackgroundStyle(cover?: UserCoverConfig): React.CSSProperties {
   const current = cover || DEFAULT_USER_COVER;
+  const coverOpacity = typeof current.coverOpacity === 'number' ? current.coverOpacity : 1;
+  if (coverOpacity < 1) {
+    return {};
+  }
   if (current.type === 'gradient') {
     return { background: current.value };
   }
@@ -122,13 +128,31 @@ export function getCoverBackgroundStyle(cover?: UserCoverConfig): React.CSSPrope
   }
   if (current.type === 'image') {
     return {
-      backgroundImage: `url(${current.value})`,
-      backgroundSize: 'cover',
-      backgroundPosition: 'center',
-      backgroundRepeat: 'no-repeat',
+      backgroundColor: '#0f172a',
     };
   }
   return { background: DEFAULT_USER_COVER.value };
+}
+
+export function getCoverImageStyle(
+  crop?: { x?: number; y?: number; scale?: number } | null
+): React.CSSProperties {
+  const rawX = typeof crop?.x === 'number' && Number.isFinite(crop.x) ? crop.x : 0;
+  const rawY = typeof crop?.y === 'number' && Number.isFinite(crop.y) ? crop.y : 0;
+  const rawScale = typeof crop?.scale === 'number' && Number.isFinite(crop.scale) ? crop.scale : 1;
+
+  const clampedX = Math.max(-50, Math.min(50, rawX));
+  const clampedY = Math.max(-50, Math.min(50, rawY));
+  const safeScale = Math.max(1, Math.min(2.5, Number(rawScale.toFixed(2))));
+
+  const posX = Math.max(0, Math.min(100, 50 - clampedX));
+  const posY = Math.max(0, Math.min(100, 50 - clampedY));
+
+  return {
+    objectPosition: `${posX}% ${posY}%`,
+    transform: `scale(${safeScale})`,
+    transformOrigin: `${posX}% ${posY}%`,
+  };
 }
 
 interface CoverPatternLayerProps {
@@ -139,6 +163,35 @@ interface CoverPatternLayerProps {
 export const CoverPatternLayer: React.FC<CoverPatternLayerProps> = ({ coverTheme, className = '' }) => {
   const current = coverTheme || DEFAULT_USER_COVER;
   const rawPattern = current.patternOverlay || 'sacred-geometry';
+  const coverOpacity =
+    typeof current.coverOpacity === 'number'
+      ? Math.max(0.1, Math.min(1, current.coverOpacity))
+      : 1;
+
+  const baseBackgroundLayer =
+    current.type === 'image' && current.value ? (
+      <div
+        className="absolute inset-0 overflow-hidden pointer-events-none select-none transition-opacity duration-200"
+        style={{ opacity: coverOpacity }}
+      >
+        <img
+          src={current.value}
+          alt="Cover"
+          style={getCoverImageStyle(current.imageCrop)}
+          className="w-full h-full object-cover pointer-events-none select-none"
+        />
+      </div>
+    ) : current.type === 'solid' ? (
+      <div
+        className="absolute inset-0 pointer-events-none select-none transition-opacity duration-200"
+        style={{ backgroundColor: current.value, opacity: coverOpacity }}
+      />
+    ) : (
+      <div
+        className="absolute inset-0 pointer-events-none select-none transition-opacity duration-200"
+        style={{ background: current.value || DEFAULT_USER_COVER.value, opacity: coverOpacity }}
+      />
+    );
   
   // Normalize legacy names
   let pattern: CoverPatternType = rawPattern;
@@ -149,7 +202,7 @@ export const CoverPatternLayer: React.FC<CoverPatternLayerProps> = ({ coverTheme
   if (rawPattern === ('mesh' as any)) pattern = 'wave-mesh';
 
   if (pattern === 'none') {
-    return null;
+    return baseBackgroundLayer;
   }
 
   const opacity = typeof current.patternOpacity === 'number' ? Math.max(0, Math.min(1, current.patternOpacity)) : 0.6;
@@ -160,14 +213,16 @@ export const CoverPatternLayer: React.FC<CoverPatternLayerProps> = ({ coverTheme
   const patternId = `pat-${pattern}-${toneObj.id}`;
 
   return (
-    <div
-      className={`absolute inset-0 pointer-events-none transition-opacity duration-300 opacity-60 ${className}`}
-      style={{
-        opacity,
-        mixBlendMode: blendMode,
-      }}
-    >
-      <svg className="w-full h-full" xmlns="http://www.w3.org/2000/svg">
+    <>
+      {baseBackgroundLayer}
+      <div
+        className={`absolute inset-0 pointer-events-none transition-opacity duration-300 opacity-60 ${className}`}
+        style={{
+          opacity,
+          mixBlendMode: blendMode,
+        }}
+      >
+        <svg className="w-full h-full" xmlns="http://www.w3.org/2000/svg">
         <defs>
           {/* 1. Khmer Floral (Kbach Chan ផ្កាច័ន្ទ) */}
           {pattern === 'khmer-floral' && (
@@ -313,6 +368,7 @@ export const CoverPatternLayer: React.FC<CoverPatternLayerProps> = ({ coverTheme
         <rect width="100%" height="100%" fill={`url(#${patternId})`} />
       </svg>
     </div>
+    </>
   );
 };
 
@@ -320,13 +376,24 @@ export interface CoverWatermarkPiProps {
   className?: string;
   sizeClass?: string;
   opacity?: number;
+  coverTheme?: UserCoverConfig;
 }
 
 export const CoverWatermarkPi: React.FC<CoverWatermarkPiProps> = ({
   className = '',
   sizeClass = 'w-44 h-44 sm:w-60 sm:h-60 md:w-72 md:h-72',
-  opacity = 0.13,
+  opacity,
+  coverTheme,
 }) => {
+  const resolvedOpacity =
+    typeof opacity === 'number'
+      ? Math.max(0, Math.min(1, opacity))
+      : typeof coverTheme?.piOpacity === 'number'
+      ? Math.max(0, Math.min(1, coverTheme.piOpacity))
+      : 0.13;
+
+  if (resolvedOpacity <= 0) return null;
+
   return (
     <div 
       className={`absolute inset-0 flex items-center justify-center pointer-events-none select-none overflow-hidden z-[2] ${className}`}
@@ -334,16 +401,19 @@ export const CoverWatermarkPi: React.FC<CoverWatermarkPiProps> = ({
     >
       <div className="relative flex items-center justify-center pointer-events-none">
         {/* Soft Ambient Radial Blur Glow */}
-        <div className="absolute w-44 h-44 sm:w-64 sm:h-64 rounded-full bg-white/15 dark:bg-amber-300/15 blur-3xl pointer-events-none" />
+        <div
+          className="absolute w-44 h-44 sm:w-64 sm:h-64 rounded-full bg-white/20 dark:bg-amber-300/20 blur-3xl pointer-events-none transition-opacity duration-200"
+          style={{ opacity: Math.min(1, resolvedOpacity * 1.35) }}
+        />
         
-        {/* Ambient Pi (π) Symbol Watermark with seamless overlay blend & soft glow */}
+        {/* Ambient Pi (π) Symbol Watermark */}
         <svg 
           viewBox="0 0 100 100" 
-          className={`${sizeClass} text-white drop-shadow-[0_0_28px_rgba(255,255,255,0.25)] transition-transform duration-700 pointer-events-none`}
+          className={`${sizeClass} text-white drop-shadow-[0_0_24px_rgba(255,255,255,0.3)] transition-all duration-300 pointer-events-none`}
           style={{ 
-            opacity,
-            mixBlendMode: 'overlay',
-            filter: 'drop-shadow(0 0 16px rgba(255, 255, 255, 0.22)) drop-shadow(0 0 35px rgba(255, 255, 255, 0.1))',
+            opacity: resolvedOpacity,
+            mixBlendMode: resolvedOpacity > 0.25 ? 'normal' : 'overlay',
+            filter: 'drop-shadow(0 2px 14px rgba(15, 23, 42, 0.22)) drop-shadow(0 0 24px rgba(255, 255, 255, 0.25))',
           }}
           fill="currentColor"
         >

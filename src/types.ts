@@ -386,6 +386,9 @@ export type CoverTone = 'white' | 'amber' | 'cyan' | 'purple' | 'emerald' | 'gol
 export interface UserCoverConfig {
   type: CoverThemeType;
   value: string; // CSS gradient string, hex color, or image URL
+  imageCrop?: { x: number; y: number; scale: number };
+  coverOpacity?: number; // 0.2 to 1, clarity of cover image/theme
+  piOpacity?: number; // 0 to 1, clarity of π watermark symbol
   patternOverlay?: CoverPatternType;
   patternOpacity?: number; // 0 to 1, e.g. 0.35
   patternBlendMode?: CoverBlendMode;

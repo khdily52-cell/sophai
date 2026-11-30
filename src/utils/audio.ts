@@ -123,8 +123,119 @@ export function isSpeakingNow(): boolean {
 }
 
 export type VoiceGender = 'male' | 'female';
+export type VoiceAge = 'adult' | 'child' | 'teen';
+export type VoiceType = 'male' | 'female' | 'child' | 'teen' | 'elder';
 
-let currentVoiceGender: VoiceGender = 'female';
+const VOICE_TYPE_STORAGE_KEY = 'angkor_audio_voice_type';
+const VOICE_GENDER_STORAGE_KEY = 'angkor_audio_voice_gender';
+const VOICE_AGE_STORAGE_KEY = 'angkor_audio_voice_age';
+const SPEECH_RATE_STORAGE_KEY = 'angkor_audio_speech_rate';
+
+function loadStoredVoiceType(): VoiceType {
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = window.localStorage.getItem(VOICE_TYPE_STORAGE_KEY);
+      if (raw === 'male' || raw === 'female' || raw === 'child' || raw === 'teen' || raw === 'elder') {
+        return raw;
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return 'female';
+}
+
+function loadStoredVoiceGender(fallbackVoiceType: VoiceType): VoiceGender {
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = window.localStorage.getItem(VOICE_GENDER_STORAGE_KEY);
+      if (raw === 'male' || raw === 'female') {
+        return raw;
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return fallbackVoiceType === 'male' || fallbackVoiceType === 'elder' ? 'male' : 'female';
+}
+
+function loadStoredVoiceAge(fallbackVoiceType: VoiceType): VoiceAge {
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = window.localStorage.getItem(VOICE_AGE_STORAGE_KEY);
+      if (raw === 'adult' || raw === 'child' || raw === 'teen') {
+        return raw;
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+  if (fallbackVoiceType === 'child') return 'child';
+  if (fallbackVoiceType === 'teen') return 'teen';
+  return 'adult';
+}
+
+function loadStoredSpeechRate(): number {
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = Number(window.localStorage.getItem(SPEECH_RATE_STORAGE_KEY));
+      if (raw === 0.5 || raw === 0.75 || raw === 1 || raw === 1.5) {
+        return raw;
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return 1;
+}
+
+let currentVoiceType: VoiceType = loadStoredVoiceType();
+let currentVoiceGender: VoiceGender = loadStoredVoiceGender(currentVoiceType);
+let currentVoiceAge: VoiceAge = loadStoredVoiceAge(currentVoiceType);
+let currentSpeechRate: number = loadStoredSpeechRate();
+
+function persistVoiceStorage(key: string, value: string): void {
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(key, value);
+    } catch {
+      // ignore storage errors
+    }
+  }
+}
+
+export interface AudioPrefs {
+  rate: number;
+  voice: VoiceType;
+  gender: VoiceGender;
+  age: VoiceAge;
+}
+
+type AudioPrefsListener = (prefs: AudioPrefs) => void;
+const audioPrefsListeners = new Set<AudioPrefsListener>();
+
+export function subscribeAudioPrefs(listener: AudioPrefsListener): () => void {
+  audioPrefsListeners.add(listener);
+  return () => {
+    audioPrefsListeners.delete(listener);
+  };
+}
+
+function notifyAudioPrefs(): void {
+  const snapshot: AudioPrefs = {
+    rate: currentSpeechRate,
+    voice: currentVoiceType,
+    gender: currentVoiceGender,
+    age: currentVoiceAge,
+  };
+  audioPrefsListeners.forEach((fn) => {
+    try {
+      fn(snapshot);
+    } catch {
+      // ignore
+    }
+  });
+}
 
 export function getVoiceGender(): VoiceGender {
   return currentVoiceGender;
@@ -132,6 +243,61 @@ export function getVoiceGender(): VoiceGender {
 
 export function setVoiceGender(gender: VoiceGender): void {
   currentVoiceGender = gender;
+  persistVoiceStorage(VOICE_GENDER_STORAGE_KEY, gender);
+  const nextType: VoiceType =
+    currentVoiceAge === 'child' ? 'child' : currentVoiceAge === 'teen' ? 'teen' : gender;
+  currentVoiceType = nextType;
+  persistVoiceStorage(VOICE_TYPE_STORAGE_KEY, nextType);
+  notifyAudioPrefs();
+}
+
+export function getVoiceAge(): VoiceAge {
+  return currentVoiceAge;
+}
+
+export function setVoiceAge(age: VoiceAge): void {
+  currentVoiceAge = age;
+  persistVoiceStorage(VOICE_AGE_STORAGE_KEY, age);
+  const nextType: VoiceType = age === 'adult' ? currentVoiceGender : age;
+  currentVoiceType = nextType;
+  persistVoiceStorage(VOICE_TYPE_STORAGE_KEY, nextType);
+  notifyAudioPrefs();
+}
+
+export function getVoiceType(): VoiceType {
+  return currentVoiceType;
+}
+
+export function setVoiceType(voice: VoiceType): void {
+  currentVoiceType = voice;
+  persistVoiceStorage(VOICE_TYPE_STORAGE_KEY, voice);
+  if (voice === 'male' || voice === 'female') {
+    currentVoiceGender = voice;
+    currentVoiceAge = 'adult';
+    persistVoiceStorage(VOICE_GENDER_STORAGE_KEY, voice);
+    persistVoiceStorage(VOICE_AGE_STORAGE_KEY, 'adult');
+  } else if (voice === 'child' || voice === 'teen') {
+    currentVoiceAge = voice;
+    persistVoiceStorage(VOICE_AGE_STORAGE_KEY, voice);
+  }
+  notifyAudioPrefs();
+}
+
+export function getSpeechRate(): number {
+  return currentSpeechRate;
+}
+
+export function setSpeechRate(rate: number): void {
+  const safe = Math.max(0.5, Math.min(2.0, Number.isFinite(rate) ? rate : 1));
+  currentSpeechRate = safe;
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(SPEECH_RATE_STORAGE_KEY, String(safe));
+    } catch {
+      // ignore storage errors
+    }
+  }
+  notifyAudioPrefs();
 }
 
 let cachedVoices: SpeechSynthesisVoice[] = [];
@@ -177,7 +343,8 @@ if (typeof window !== 'undefined') {
 
 export function selectEnglishVoice(
   voices: SpeechSynthesisVoice[],
-  gender: VoiceGender
+  voiceType: VoiceType,
+  genderOverride?: VoiceGender
 ): SpeechSynthesisVoice | undefined {
   if (!voices || voices.length === 0) return undefined;
 
@@ -232,32 +399,61 @@ export function selectEnglishVoice(
     'libby',
     'sonia',
   ];
+  const childMaleKeywords = ['child', 'kid', 'junior', 'boy'];
+  const childFemaleKeywords = ['child', 'kid', 'junior', 'girl', 'ana', 'samantha', 'aria'];
+  const elderKeywords = ['elder', 'grandfather', 'grandmother', 'arthur', 'george', 'daniel', 'roger', 'fred'];
+
+  const resolvedGender: VoiceGender =
+    voiceType === 'male'
+      ? 'male'
+      : voiceType === 'female'
+      ? 'female'
+      : genderOverride || currentVoiceGender;
+
+  const pickMaleVoice = () =>
+    allEnVoices.find((v) => {
+      const name = v.name.toLowerCase();
+      return (
+        maleKeywords.some((k) => name.includes(k)) &&
+        !femaleKeywords.some((fk) => name.includes(fk))
+      );
+    }) ||
+    allEnVoices.find((v) => {
+      const name = v.name.toLowerCase();
+      return !femaleKeywords.some((fk) => name.includes(fk));
+    });
+
+  const pickFemaleVoice = () =>
+    allEnVoices.find((v) => {
+      const name = v.name.toLowerCase();
+      return femaleKeywords.some((k) => name.includes(k));
+    }) ||
+    allEnVoices.find((v) => {
+      const name = v.name.toLowerCase();
+      return !maleKeywords.some((mk) => name.includes(mk));
+    });
 
   let matchedVoice: SpeechSynthesisVoice | undefined;
 
-  if (gender === 'male') {
+  if (voiceType === 'child') {
+    const childKeywords = resolvedGender === 'male' ? childMaleKeywords : childFemaleKeywords;
     matchedVoice =
       allEnVoices.find((v) => {
         const name = v.name.toLowerCase();
-        return (
-          maleKeywords.some((k) => name.includes(k)) &&
-          !femaleKeywords.some((fk) => name.includes(fk))
-        );
-      }) ||
+        return childKeywords.some((k) => name.includes(k));
+      }) || (resolvedGender === 'male' ? pickMaleVoice() : pickFemaleVoice());
+  } else if (voiceType === 'teen') {
+    matchedVoice = resolvedGender === 'male' ? pickMaleVoice() : pickFemaleVoice();
+  } else if (voiceType === 'elder') {
+    matchedVoice =
       allEnVoices.find((v) => {
         const name = v.name.toLowerCase();
-        return !femaleKeywords.some((fk) => name.includes(fk));
-      });
+        return elderKeywords.some((k) => name.includes(k));
+      }) || pickMaleVoice();
+  } else if (resolvedGender === 'male') {
+    matchedVoice = pickMaleVoice();
   } else {
-    matchedVoice =
-      allEnVoices.find((v) => {
-        const name = v.name.toLowerCase();
-        return femaleKeywords.some((k) => name.includes(k));
-      }) ||
-      allEnVoices.find((v) => {
-        const name = v.name.toLowerCase();
-        return !maleKeywords.some((mk) => name.includes(mk));
-      });
+    matchedVoice = pickFemaleVoice();
   }
 
   return matchedVoice || usVoices[0] || allEnVoices[0];
@@ -361,8 +557,8 @@ async function playFallbackTtsChunks(
  */
 export function speakEnglish(
   text: string,
-  rate: number = 0.9,
-  gender?: VoiceGender
+  rate?: number,
+  voice?: VoiceType
 ): Promise<void> {
   unlockAudioContext();
 
@@ -372,7 +568,21 @@ export function speakEnglish(
     return Promise.resolve();
   }
 
-  const safeRate = Math.max(0.5, Math.min(2.0, Number.isFinite(rate) ? rate : 1.0));
+  const baseRate = rate !== undefined && Number.isFinite(rate) ? rate : currentSpeechRate;
+  const activeVoice = voice || currentVoiceType;
+  const activeGender: VoiceGender =
+    activeVoice === 'male'
+      ? 'male'
+      : activeVoice === 'female'
+      ? 'female'
+      : currentVoiceGender;
+  const tunedRate =
+    activeVoice === 'elder'
+      ? Math.max(0.5, baseRate * 0.94)
+      : activeVoice === 'teen'
+      ? Math.min(2.0, baseRate * 1.03)
+      : baseRate;
+  const safeRate = Math.max(0.5, Math.min(2.0, tunedRate));
   const runId = ++activePlaybackRunId;
 
   if (activeFallbackAudio) {
@@ -404,14 +614,28 @@ export function speakEnglish(
           synth.resume();
         }
 
-        const activeGender = gender || currentVoiceGender;
         const voices = refreshVoiceCache();
-        const matchedVoice = useMatchedVoice ? selectEnglishVoice(voices, activeGender) : undefined;
+        const matchedVoice = useMatchedVoice
+          ? selectEnglishVoice(voices, activeVoice, activeGender)
+          : undefined;
 
         const utterance = new SpeechSynthesisUtterance(normalizedText);
         utterance.lang = matchedVoice?.lang || 'en-US';
         utterance.rate = safeRate;
-        utterance.pitch = activeGender === 'male' ? 0.92 : 1.04;
+        utterance.pitch =
+          activeVoice === 'child'
+            ? activeGender === 'male'
+              ? 1.36
+              : 1.44
+            : activeVoice === 'teen'
+            ? activeGender === 'male'
+              ? 1.06
+              : 1.18
+            : activeVoice === 'elder'
+            ? 0.78
+            : activeGender === 'male'
+            ? 0.90
+            : 1.06;
         utterance.volume = 1;
         if (matchedVoice) {
           utterance.voice = matchedVoice;
@@ -733,13 +957,16 @@ export function playFanfareSound() {
 export function playAudioUrl(
   url?: string, 
   fallbackText?: string, 
-  rate: number = 0.9,
-  gender?: VoiceGender
+  rate?: number,
+  voice?: VoiceType
 ): Promise<void> {
+  const effectiveRate = rate !== undefined && Number.isFinite(rate) ? rate : currentSpeechRate;
+  const effectiveVoice = voice || currentVoiceType;
+
   // If no URL, immediately fall back to Web Speech API
   if (!url || typeof window === 'undefined') {
     if (fallbackText) {
-      return speakEnglish(fallbackText, rate, gender);
+      return speakEnglish(fallbackText, effectiveRate, effectiveVoice);
     }
     return Promise.resolve();
   }
@@ -750,7 +977,7 @@ export function playAudioUrl(
   return new Promise((resolve) => {
     try {
       const audio = new Audio(url);
-      audio.playbackRate = Math.max(0.5, Math.min(2.0, rate));
+      audio.playbackRate = Math.max(0.5, Math.min(2.0, effectiveRate));
       
       const cleanUpAndFinish = () => {
         notifyAudioState(false);
@@ -766,7 +993,7 @@ export function playAudioUrl(
       audio.onerror = () => {
         // Fallback to speech synthesis
         if (fallbackText) {
-          speakEnglish(fallbackText, rate, gender).then(resolve);
+          speakEnglish(fallbackText, effectiveRate, effectiveVoice).then(resolve);
         } else {
           cleanUpAndFinish();
         }
@@ -778,7 +1005,7 @@ export function playAudioUrl(
         playPromise.catch(() => {
           // If browser blocked autoplay or URL failed to load, fall back to speech synthesis
           if (fallbackText) {
-            speakEnglish(fallbackText, rate, gender).then(resolve);
+            speakEnglish(fallbackText, effectiveRate, effectiveVoice).then(resolve);
           } else {
             cleanUpAndFinish();
           }
@@ -786,7 +1013,7 @@ export function playAudioUrl(
       }
     } catch {
       if (fallbackText) {
-        speakEnglish(fallbackText, rate, gender).then(resolve);
+        speakEnglish(fallbackText, effectiveRate, effectiveVoice).then(resolve);
       } else {
         notifyAudioState(false);
         resolve();

@@ -14,12 +14,12 @@ import {
   Award,
   ChevronDown,
   ChevronUp,
-  Volume2,
   Info,
   Check
 } from 'lucide-react';
 import { UserProgress, DifficultyLevel, QuizQuestion } from '../types';
 import { speakEnglish } from '../utils/audio';
+import { AudioControlWithPopover } from './AudioControlWithPopover';
 import { getLevelPassThreshold } from '../utils/brandConfig';
 import {
   isAlwaysKhmerDomain,
@@ -533,13 +533,13 @@ export const CompletionResultModal: React.FC<CompletionResultModalProps> = ({
                               </span>
                             </div>
                             {q.audioText && (
-                              <button
-                                type="button"
-                                onClick={() => speakEnglish(q.audioText!, progress.speechRate)}
-                                className="p-1 rounded-md bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
-                              >
-                                <Volume2 className="w-3 h-3" />
-                              </button>
+                              <AudioControlWithPopover
+                                compact
+                                speakerOnly
+                                align="right"
+                                onPlay={({ rate, voice }) => speakEnglish(q.audioText!, rate, voice)}
+                                title={isEn ? 'Listen to question' : 'ស្តាប់សំណួរ'}
+                              />
                             )}
                           </div>
 

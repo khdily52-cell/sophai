@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, Clock, Sparkles, Volume2, X } from 'lucide-react';
+import { ChevronLeft, Clock, Sparkles, X } from 'lucide-react';
 import { formatDigitalTimer } from './LearningHeader';
+import { speakEnglish, stopSpeaking, getSpeechRate, getVoiceType } from '../utils/audio';
+import { AudioControlWithPopover, VoiceType } from './AudioControlWithPopover';
 
 export type GrammarCefrLevel = 'A1' | 'A2' | 'B1' | 'B2';
 
@@ -441,28 +443,23 @@ export const GrammarLessonPlayer: React.FC<GrammarLessonPlayerProps> = ({
   const isLastCard = currentIndex === totalCards - 1;
 
   // Strict on-click pronunciation only (cancels previous utterances first)
-  const speakOnClick = (text: string, slot: 'title' | 'rule' | 'example') => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    try {
-      window.speechSynthesis.cancel();
-      window.speechSynthesis.resume();
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = 'en-US';
-      utterance.rate = speechRate || 0.95;
-
-      const voices = window.speechSynthesis.getVoices();
-      const enVoice =
-        voices.find((v) => v.lang === 'en-US') ||
-        voices.find((v) => v.lang.startsWith('en'));
-      if (enVoice) utterance.voice = enVoice;
-
-      setSpeakingSlot(slot);
-      utterance.onend = () => setSpeakingSlot(null);
-      utterance.onerror = () => setSpeakingSlot(null);
-      window.speechSynthesis.speak(utterance);
-    } catch {
+  const speakOnClick = (
+    text: string,
+    slot: 'title' | 'rule' | 'example',
+    rate?: number,
+    voice?: VoiceType
+  ) => {
+    if (speakingSlot === slot) {
+      stopSpeaking();
       setSpeakingSlot(null);
+      return;
     }
+    stopSpeaking();
+    setSpeakingSlot(slot);
+    speakEnglish(text, rate ?? getSpeechRate() ?? speechRate ?? 0.95, voice ?? getVoiceType())
+      .finally(() => {
+        setSpeakingSlot((curr) => (curr === slot ? null : curr));
+      });
   };
 
   const handleNext = () => {
@@ -549,19 +546,13 @@ export const GrammarLessonPlayer: React.FC<GrammarLessonPlayerProps> = ({
             <h2 className="text-2xl sm:text-4xl font-extrabold text-slate-900 dark:text-white tracking-tight leading-tight">
               {activeCard.title}
             </h2>
-            <button
-              type="button"
-              id="btn-grammar-speak-title"
-              onClick={() => speakOnClick(activeCard.title, 'title')}
-              aria-label={`Listen to ${activeCard.title}`}
-              className={`p-2 rounded-full transition cursor-pointer ${
-                speakingSlot === 'title'
-                  ? 'bg-sky-500 text-white shadow-sm scale-105'
-                  : 'bg-slate-100 dark:bg-slate-800 hover:bg-sky-100 dark:hover:bg-sky-900/60 text-slate-600 dark:text-slate-200 hover:text-sky-600 dark:hover:text-sky-300'
-              }`}
-            >
-              <Volume2 className="w-5 h-5" />
-            </button>
+            <AudioControlWithPopover
+              compact
+              playButtonId="btn-grammar-speak-title"
+              isPlaying={speakingSlot === 'title'}
+              onPlay={({ rate, voice }) => speakOnClick(activeCard.title, 'title', rate, voice)}
+              title={`Listen to ${activeCard.title}`}
+            />
           </div>
 
           {/* 2. Muted Italic Grammar Tag + Concise Rule Explanation + Inline Speaker */}
@@ -573,19 +564,15 @@ export const GrammarLessonPlayer: React.FC<GrammarLessonPlayerProps> = ({
               <p className="text-base sm:text-lg text-slate-700 dark:text-slate-200 leading-relaxed flex-1">
                 {activeCard.rule}
               </p>
-              <button
-                type="button"
-                id="btn-grammar-speak-rule"
-                onClick={() => speakOnClick(activeCard.rule, 'rule')}
-                aria-label="Listen to grammar rule explanation"
-                className={`p-1.5 mt-0.5 rounded-full transition cursor-pointer shrink-0 ${
-                  speakingSlot === 'rule'
-                    ? 'bg-sky-500 text-white shadow-sm'
-                    : 'bg-slate-100 dark:bg-slate-800 hover:bg-sky-100 dark:hover:bg-sky-900/60 text-slate-500 dark:text-slate-300 hover:text-sky-600 dark:hover:text-sky-300'
-                }`}
-              >
-                <Volume2 className="w-4 h-4" />
-              </button>
+              <AudioControlWithPopover
+                compact
+                speakerOnly
+                align="right"
+                playButtonId="btn-grammar-speak-rule"
+                isPlaying={speakingSlot === 'rule'}
+                onPlay={({ rate, voice }) => speakOnClick(activeCard.rule, 'rule', rate, voice)}
+                title="Listen to grammar rule explanation"
+              />
             </div>
             {!isEn && activeCard.ruleKh && (
               <p className="text-xs sm:text-sm font-khmer text-slate-600 dark:text-slate-300 leading-relaxed">
@@ -599,19 +586,14 @@ export const GrammarLessonPlayer: React.FC<GrammarLessonPlayerProps> = ({
             <p className="text-base sm:text-lg text-sky-600 dark:text-sky-400 italic font-medium leading-snug">
               "{activeCard.example}"
             </p>
-            <button
-              type="button"
-              id="btn-grammar-speak-example"
-              onClick={() => speakOnClick(activeCard.example, 'example')}
-              aria-label="Listen to example sentence"
-              className={`p-1.5 rounded-full transition cursor-pointer shrink-0 ${
-                speakingSlot === 'example'
-                  ? 'bg-sky-500 text-white shadow-sm'
-                  : 'bg-sky-50 dark:bg-sky-950/60 hover:bg-sky-100 dark:hover:bg-sky-900/60 text-sky-600 dark:text-sky-400'
-              }`}
-            >
-              <Volume2 className="w-4 h-4" />
-            </button>
+            <AudioControlWithPopover
+              compact
+              speakerOnly
+              playButtonId="btn-grammar-speak-example"
+              isPlaying={speakingSlot === 'example'}
+              onPlay={({ rate, voice }) => speakOnClick(activeCard.example, 'example', rate, voice)}
+              title="Listen to example sentence"
+            />
           </div>
           {!isEn && activeCard.exampleKh && (
             <p className="text-xs font-khmer text-slate-500 dark:text-slate-400 -mt-3">

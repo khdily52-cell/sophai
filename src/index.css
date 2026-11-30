@@ -867,6 +867,16 @@ html[data-theme="warm"] header#main-top-navbar {
   -moz-osx-font-smoothing: grayscale;
 }
 
+.font-cover-ui {
+  font-family: 'Kantumruy Pro', 'Khmer OS Siemreap', 'Siemreap', 'Inter', system-ui, -apple-system, sans-serif;
+  line-height: 1.55;
+  letter-spacing: 0.005em;
+  font-feature-settings: "kern" 1, "liga" 1;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
 /* =========================================================
    REALISTIC ROTATING FIRE BORDER (conic-gradient) & FLAME FLICKER
    ========================================================= */

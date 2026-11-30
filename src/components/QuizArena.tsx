@@ -3,8 +3,6 @@ import confetti from 'canvas-confetti';
 import { 
   CheckCircle2, 
   XCircle, 
-  Volume2, 
-  Square,
   ChevronDown,
   Zap,
   HelpCircle, 
@@ -32,7 +30,21 @@ import {
 } from 'lucide-react';
 import { QuizQuestion, QuizOption, DifficultyLevel, UserProgress, QuizResult, Lesson, QuizHistoryEntry, QuizReviewItem } from '../types';
 import { getAllQuizQuestions, getAllLessons } from '../utils/customContentStorage';
-import { speakEnglish, stopSpeaking, subscribeAudioState, playCorrectSound, playIncorrectSound, playFanfareSound, unlockAudioContext } from '../utils/audio';
+import {
+  speakEnglish,
+  stopSpeaking,
+  subscribeAudioState,
+  subscribeAudioPrefs,
+  playCorrectSound,
+  playIncorrectSound,
+  playFanfareSound,
+  unlockAudioContext,
+  getVoiceType,
+  setVoiceType as persistVoiceType,
+  getSpeechRate,
+  setSpeechRate as persistSpeechRate,
+} from '../utils/audio';
+import { AudioControlWithPopover, VoiceType } from './AudioControlWithPopover';
 import { isLevelUnlocked, isTenseCategoryUnlocked, isUnrestrictedAdminOrDev, getLessonLockStatus, isLessonQuizPassed } from '../utils/progression';
 import { getLevelPassThreshold } from '../utils/brandConfig';
 import { QuizHistoryTableView, QuizAnswerReviewView, computeQuizGrade } from './QuizHistoryAndReview';
@@ -367,10 +379,16 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
       setShowNumberKhmer(progress.appLanguage === 'kh');
     }
   }, [isEn, progress.appLanguage]);
-  const [audioSpeed, setAudioSpeed] = useState<number>(1.0);
+  const [audioSpeed, setAudioSpeed] = useState<number>(() => getSpeechRate());
+  const [voiceType, setVoiceType] = useState<VoiceType>(() => getVoiceType());
+
+  useEffect(() => {
+    return subscribeAudioPrefs((prefs) => {
+      setAudioSpeed(prefs.rate);
+      setVoiceType(prefs.voice);
+    });
+  }, []);
   const [playingAudioId, setPlayingAudioId] = useState<string | null>(null);
-  const [isSpeedDropdownOpen, setIsSpeedDropdownOpen] = useState<boolean>(false);
-  const speedDropdownRef = useRef<HTMLDivElement>(null);
   const [activeQuestions, setActiveQuestions] = useState<QuizQuestion[]>([]);
   const [currentIndex, setCurrentIndex] = useState<number>(0);
   const [selectedOptionId, setSelectedOptionId] = useState<string | null>(null);
@@ -413,16 +431,7 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
     };
   }, []);
 
-  // Close speed dropdown on outside click
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (speedDropdownRef.current && !speedDropdownRef.current.contains(e.target as Node)) {
-        setIsSpeedDropdownOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+
 
   // Clean up any speaking synthesis on unmount
   useEffect(() => {
@@ -966,7 +975,7 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
 
   const currentQuestion = activeQuestions[currentIndex];
 
-  const handleToggleAudio = (audioId: string, text: string, speedOverride?: number) => {
+  const handleToggleAudio = (audioId: string, text: string, speedOverride?: number, voiceOverride?: VoiceType) => {
     if (playingAudioId === audioId) {
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         window.speechSynthesis.cancel();
@@ -983,88 +992,41 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
     stopSpeaking();
     setPlayingAudioId(audioId);
     const rate = speedOverride !== undefined ? speedOverride : audioSpeed;
+    const voice = voiceOverride ?? voiceType;
 
-    speakEnglish(text, rate).then(() => {
+    speakEnglish(text, rate, voice).then(() => {
       setPlayingAudioId((curr) => (curr === audioId ? null : curr));
     });
   };
 
-  const handlePlayAudio = (text: string, speedOverride?: number) => {
-    handleToggleAudio('audio-clip', text, speedOverride);
+  const handlePlayAudio = (text: string, speedOverride?: number, voiceOverride?: VoiceType) => {
+    handleToggleAudio('audio-clip', text, speedOverride, voiceOverride);
   };
 
   const handleSpeedSelect = (newSpeed: number, textToPlay?: string) => {
     setAudioSpeed(newSpeed);
-    setIsSpeedDropdownOpen(false);
+    persistSpeechRate(newSpeed);
     if (playingAudioId && textToPlay) {
       stopSpeaking();
-      setPlayingAudioId(playingAudioId);
-      speakEnglish(textToPlay, newSpeed).then(() => {
-        setPlayingAudioId(null);
+      const activeId = playingAudioId;
+      setPlayingAudioId(activeId);
+      speakEnglish(textToPlay, newSpeed, voiceType).then(() => {
+        setPlayingAudioId((curr) => (curr === activeId ? null : curr));
       });
     }
   };
 
-  const renderSpeedDropdown = (textToPlay?: string) => {
-    const SPEED_OPTIONS = [0.5, 0.75, 1, 1.5] as const;
-    const formatSpeedLabel = (spd: number) => `${Number(spd.toFixed(2))}x`;
-
-    return (
-      <div className="relative inline-block text-left" ref={speedDropdownRef}>
-        <button
-          type="button"
-          id="btn-speed-dropdown-trigger"
-          onClick={(e) => {
-            e.stopPropagation();
-            setIsSpeedDropdownOpen((prev) => !prev);
-          }}
-          className="inline-flex items-center gap-1 px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-semibold shadow-2xs transition-colors cursor-pointer select-none focus:outline-none"
-          title={`Audio Playback Speed: ${formatSpeedLabel(audioSpeed)}`}
-          aria-label={`Audio Speed: ${formatSpeedLabel(audioSpeed)}`}
-        >
-          <Zap className="w-3.5 h-3.5 text-amber-500 fill-amber-400" />
-          <span className="font-mono font-bold">{formatSpeedLabel(audioSpeed)}</span>
-          <ChevronDown className={`w-3 h-3 text-slate-500 transition-transform duration-150 ${isSpeedDropdownOpen ? 'rotate-180' : ''}`} />
-        </button>
-
-        {isSpeedDropdownOpen && (
-          <div 
-            id="audio-speed-dropdown-menu"
-            className="absolute right-0 mt-1.5 w-28 bg-white rounded-xl shadow-lg border border-slate-200 py-1 z-30 animate-in fade-in zoom-in-95 duration-100"
-          >
-            <div className="px-2.5 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-100">
-              Speed
-            </div>
-            {SPEED_OPTIONS.map((spd) => {
-              const isSelected = Math.abs(audioSpeed - spd) < 0.05;
-              return (
-                <button
-                  key={spd}
-                  type="button"
-                  id={`dropdown-speed-${spd.toString().replace('.', '_')}x`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleSpeedSelect(spd, textToPlay);
-                  }}
-                  className={`w-full px-2.5 py-1.5 text-left text-xs font-mono font-medium flex items-center justify-between transition-colors cursor-pointer ${
-                    isSelected
-                      ? 'bg-slate-100 text-slate-900 font-bold'
-                      : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-                  }`}
-                >
-                  <span>{formatSpeedLabel(spd)}</span>
-                  {isSelected && <Check className="w-3.5 h-3.5 text-indigo-600" />}
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </div>
-    );
-  };
-
-  const renderSpeedControls = (textToPlay: string | undefined, _theme?: string) => {
-    return renderSpeedDropdown(textToPlay);
+  const handleVoiceSelect = (nextVoice: VoiceType, textToPlay?: string) => {
+    setVoiceType(nextVoice);
+    persistVoiceType(nextVoice);
+    if (playingAudioId && textToPlay) {
+      stopSpeaking();
+      const activeId = playingAudioId;
+      setPlayingAudioId(activeId);
+      speakEnglish(textToPlay, audioSpeed, nextVoice).then(() => {
+        setPlayingAudioId((curr) => (curr === activeId ? null : curr));
+      });
+    }
   };
 
   return (
@@ -1999,27 +1961,23 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
                         ({instructionKh})
                       </span>
                     )}
-                    <button
-                      type="button"
-                      id="btn-quiz-instruction-speaker"
-                      onClick={() => handleToggleAudio('instruction', instructionEn)}
-                      className={`p-1.5 rounded-full transition cursor-pointer hover:scale-110 active:scale-95 ${
-                        playingAudioId === 'instruction'
-                          ? 'bg-rose-100 dark:bg-rose-950/80 text-rose-600 dark:text-rose-400 ring-2 ring-rose-300 dark:ring-rose-700 animate-pulse'
-                          : 'bg-blue-50 dark:bg-slate-800 hover:bg-blue-100 dark:hover:bg-slate-700 text-blue-600 dark:text-blue-400'
-                      }`}
+                    <AudioControlWithPopover
+                      compact
+                      speakerOnly
+                      align="right"
+                      playButtonId="btn-quiz-instruction-speaker"
+                      isPlaying={playingAudioId === 'instruction'}
+                      speed={audioSpeed}
+                      onChangeSpeed={(spd) => handleSpeedSelect(spd, instructionEn)}
+                      voice={voiceType}
+                      onChangeVoice={(v) => handleVoiceSelect(v, instructionEn)}
+                      onPlay={({ rate, voice }) => handleToggleAudio('instruction', instructionEn, rate, voice)}
                       title={
                         playingAudioId === 'instruction'
                           ? 'Stop instruction / បញ្ឈប់'
                           : isEnglishMode ? "Listen to instruction" : "Listen to instruction / ស្តាប់ការណែនាំ"
                       }
-                    >
-                      {playingAudioId === 'instruction' ? (
-                        <Square className="w-4 h-4 fill-current" />
-                      ) : (
-                        <Volume2 className="w-4 h-4" />
-                      )}
-                    </button>
+                    />
                   </div>
                 );
               })()}
@@ -2123,36 +2081,21 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
                         {currentQuestion.readingPassage.titleEn}
                       </span>
                     </div>
-                    <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-                      <button
-                        type="button"
-                        id="btn-reading-passage-listen"
-                        onClick={() => handleToggleAudio('reading-passage', currentQuestion.readingPassage!.textEn)}
-                        className={`p-1.5 px-3 rounded-xl transition cursor-pointer flex items-center gap-1.5 text-xs font-bold shadow-2xs ${
-                          playingAudioId === 'reading-passage'
-                            ? 'bg-rose-600 hover:bg-rose-700 text-white animate-pulse ring-2 ring-rose-300'
-                            : 'bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white'
-                        }`}
-                        title={
-                          playingAudioId === 'reading-passage'
-                            ? 'Stop audio playback / បញ្ឈប់'
-                            : isEnglishMode ? `Listen to story passage (${Number(audioSpeed.toFixed(2))}x)` : `Listen to story passage / ស្តាប់អត្ថបទ (${Number(audioSpeed.toFixed(2))}x)`
-                        }
-                      >
-                        {playingAudioId === 'reading-passage' ? (
-                          <>
-                            <Square className="w-3.5 h-3.5 fill-current" />
-                            <span>Stop</span>
-                          </>
-                        ) : (
-                          <>
-                            <Volume2 className="w-3.5 h-3.5" />
-                            <span>Listen ({Number(audioSpeed.toFixed(2))}x)</span>
-                          </>
-                        )}
-                      </button>
-                      {renderSpeedDropdown(currentQuestion.readingPassage.textEn)}
-                    </div>
+                    <AudioControlWithPopover
+                      playButtonId="btn-reading-passage-listen"
+                      align="right"
+                      isPlaying={playingAudioId === 'reading-passage'}
+                      speed={audioSpeed}
+                      onChangeSpeed={(spd) => handleSpeedSelect(spd, currentQuestion.readingPassage!.textEn)}
+                      voice={voiceType}
+                      onChangeVoice={(v) => handleVoiceSelect(v, currentQuestion.readingPassage!.textEn)}
+                      onPlay={({ rate, voice }) => handleToggleAudio('reading-passage', currentQuestion.readingPassage!.textEn, rate, voice)}
+                      title={
+                        playingAudioId === 'reading-passage'
+                          ? 'Stop audio playback / បញ្ឈប់'
+                          : isEnglishMode ? `Listen to story passage (${audioSpeed}x)` : `Listen to story passage / ស្តាប់អត្ថបទ (${audioSpeed}x)`
+                      }
+                    />
                   </div>
 
                   <div className="text-sm sm:text-base text-slate-100 leading-relaxed font-serif bg-slate-900/60 p-4 rounded-xl border border-slate-700 shadow-inner">
@@ -2422,27 +2365,18 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
 
                       {/* Row 2: Controls bar placed neatly beneath the question */}
                       <div className="flex items-center justify-between gap-2 mt-2 w-full">
-                        {/* Audio and Playback speed */}
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            id="btn-quiz-question-speaker"
-                            onClick={() => handleToggleAudio('question-prompt', audioTextToPlay)}
-                            className={`p-2 rounded-full transition cursor-pointer shrink-0 shadow-2xs hover:scale-105 active:scale-95 ${
-                              playingAudioId === 'question-prompt'
-                                ? 'bg-rose-600 hover:bg-rose-700 text-white animate-pulse ring-2 ring-rose-300'
-                                : 'bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
-                            }`}
-                            title={isEnglishMode ? "Listen to question prompt" : "Listen to question / ស្តាប់សំណួរ"}
-                          >
-                            {playingAudioId === 'question-prompt' ? (
-                              <Square className="w-4 h-4 sm:w-5 sm:h-5 fill-current" />
-                            ) : (
-                              <Volume2 className="w-4 h-4 sm:w-5 sm:h-5" />
-                            )}
-                          </button>
-                          {renderSpeedDropdown(audioTextToPlay)}
-                        </div>
+                        {/* Audio and Playback speed & voice */}
+                        <AudioControlWithPopover
+                          playButtonId="btn-quiz-question-speaker"
+                          toggleButtonId="btn-speed-dropdown-trigger"
+                          isPlaying={playingAudioId === 'question-prompt'}
+                          speed={audioSpeed}
+                          onChangeSpeed={(spd) => handleSpeedSelect(spd, audioTextToPlay)}
+                          voice={voiceType}
+                          onChangeVoice={(v) => handleVoiceSelect(v, audioTextToPlay)}
+                          onPlay={({ rate, voice }) => handleToggleAudio('question-prompt', audioTextToPlay, rate, voice)}
+                          title={isEnglishMode ? "Listen to question prompt" : "Listen to question / ស្តាប់សំណួរ"}
+                        />
 
                         {/* Compact 10s Circular Countdown Badge */}
                         {isVisualCountdownActive && (
@@ -2501,14 +2435,20 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
                             <Mic className="w-3.5 h-3.5" />
                             <span>Speaking Articulation Challenge</span>
                           </span>
-                          <button
-                            type="button"
-                            onClick={() => handleToggleAudio('speaking-prompt', currentQuestion.speakingPrompt!.targetSentence)}
-                            className="text-xs text-indigo-600 dark:text-indigo-400 font-bold hover:underline flex items-center gap-1"
-                          >
-                            <Volume2 className="w-3.5 h-3.5" />
-                            <span>Listen Target</span>
-                          </button>
+                          <AudioControlWithPopover
+                            compact
+                            speakerOnly
+                            align="right"
+                            isPlaying={playingAudioId === 'speaking-prompt'}
+                            speed={audioSpeed}
+                            onChangeSpeed={(spd) => handleSpeedSelect(spd, currentQuestion.speakingPrompt!.targetSentence)}
+                            voice={voiceType}
+                            onChangeVoice={(v) => handleVoiceSelect(v, currentQuestion.speakingPrompt!.targetSentence)}
+                            onPlay={({ rate, voice }) =>
+                              handleToggleAudio('speaking-prompt', currentQuestion.speakingPrompt!.targetSentence, rate, voice)
+                            }
+                            title="Listen Target"
+                          />
                         </div>
                         <div className="text-base font-extrabold text-indigo-950 dark:text-white">
                           "{currentQuestion.speakingPrompt.targetSentence}"
@@ -2544,28 +2484,20 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
                           <Headphones className="w-4 h-4" />
                           <span>Audio Comprehension Clip</span>
                         </span>
-                        <button
-                          type="button"
-                          id="btn-quiz-audio-listen-play"
-                          onClick={() => handleToggleAudio('audio-listen-q', currentQuestion.audioText || currentQuestion.promptEn)}
-                          className={`px-3 py-1.5 rounded-lg font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer ${
-                            playingAudioId === 'audio-listen-q'
-                              ? 'bg-rose-600 text-white animate-pulse'
-                              : 'bg-indigo-600 hover:bg-indigo-700 text-white'
-                          }`}
-                        >
-                          {playingAudioId === 'audio-listen-q' ? (
-                            <>
-                              <Square className="w-3.5 h-3.5 fill-current" />
-                              <span>Stop</span>
-                            </>
-                          ) : (
-                            <>
-                              <Volume2 className="w-3.5 h-3.5" />
-                              <span>Play Audio Clip</span>
-                            </>
-                          )}
-                        </button>
+                        <AudioControlWithPopover
+                          compact
+                          align="right"
+                          playButtonId="btn-quiz-audio-listen-play"
+                          isPlaying={playingAudioId === 'audio-listen-q'}
+                          speed={audioSpeed}
+                          onChangeSpeed={(spd) => handleSpeedSelect(spd, currentQuestion.audioText || currentQuestion.promptEn)}
+                          voice={voiceType}
+                          onChangeVoice={(v) => handleVoiceSelect(v, currentQuestion.audioText || currentQuestion.promptEn)}
+                          onPlay={({ rate, voice }) =>
+                            handleToggleAudio('audio-listen-q', currentQuestion.audioText || currentQuestion.promptEn, rate, voice)
+                          }
+                          title="Play Audio Clip"
+                        />
                       </div>
                     )}
 
@@ -2721,38 +2653,32 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
 
                                 {/* Option Audio Button & Neutral Selection Radio */}
                                 <div className="flex items-center gap-1.5 shrink-0">
-                                  <button
-                                    type="button"
-                                    id={`btn-option-audio-${option.id}`}
-                                    onClick={(e) => {
-                                      e.stopPropagation();
+                                  <AudioControlWithPopover
+                                    compact
+                                    speakerOnly
+                                    align="right"
+                                    stopPropagation
+                                    playButtonId={`btn-option-audio-${option.id}`}
+                                    isPlaying={playingAudioId === `option-${option.id}`}
+                                    speed={audioSpeed}
+                                    onChangeSpeed={(spd) => handleSpeedSelect(spd)}
+                                    voice={voiceType}
+                                    onChangeVoice={(v) => handleVoiceSelect(v)}
+                                    onPlay={({ rate, voice }) => {
                                       const audioTarget =
                                         qIsNumber && !showNumberKhmer
                                           ? formatNumberOptionWithoutKhmer(option.text)
                                           : /[a-zA-Z]/.test(option.text)
                                           ? cleanQuizOptionText(option.text)
                                           : option.text;
-                                      handleToggleAudio(`option-${option.id}`, audioTarget);
+                                      handleToggleAudio(`option-${option.id}`, audioTarget, rate, voice);
                                     }}
-                                    className={`p-1.5 rounded-lg transition cursor-pointer ${
-                                      playingAudioId === `option-${option.id}`
-                                        ? 'bg-rose-100 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300 ring-1 ring-rose-300 dark:ring-rose-700 animate-pulse'
-                                        : isSelected
-                                        ? 'bg-indigo-100 dark:bg-indigo-800/60 text-indigo-800 dark:text-indigo-200 hover:bg-indigo-200 dark:hover:bg-indigo-700/60'
-                                        : 'bg-slate-100 dark:bg-slate-700 hover:bg-indigo-100 dark:hover:bg-slate-600 text-slate-600 dark:text-slate-300 hover:text-indigo-700 dark:hover:text-indigo-300'
-                                    }`}
                                     title={
                                       playingAudioId === `option-${option.id}`
                                         ? 'Stop option audio'
                                         : isEnglishMode ? `Listen to option (${Number(audioSpeed.toFixed(2))}x)` : `ស្តាប់ចម្លើយ (${Number(audioSpeed.toFixed(2))}x)`
                                     }
-                                  >
-                                    {playingAudioId === `option-${option.id}` ? (
-                                      <Square className="w-3.5 h-3.5 fill-current" />
-                                    ) : (
-                                      <Volume2 className="w-3.5 h-3.5" />
-                                    )}
-                                  </button>
+                                  />
 
                                   <button
                                     type="button"

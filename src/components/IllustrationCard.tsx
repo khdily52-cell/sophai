@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { Volume2, Square, Sparkles, Box } from 'lucide-react';
+import { Sparkles, Box } from 'lucide-react';
 import { getKhmerPhonetic } from '../utils/phonetics';
 import { speakEnglish, stopSpeaking } from '../utils/audio';
+import { AudioControlWithPopover, VoiceType } from './AudioControlWithPopover';
 import { ANIMAL_IMAGE_MAP, cleanAnimalKhmer } from '../utils/quizIllustrationResolver';
 import { GhibliRiverDolphinSvg } from './GhibliRiverDolphinSvg';
 import { GhibliElephantSvg } from './GhibliElephantSvg';
@@ -73,7 +74,6 @@ export const IllustrationCard: React.FC<IllustrationCardProps> = ({
   appLanguage,
 }) => {
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
-  const [playingSpeed, setPlayingSpeed] = useState<number | null>(null);
 
   const isEn = appLanguage === 'en' || (typeof window !== 'undefined' && (localStorage.getItem('currentLang') === 'en' || localStorage.getItem('eng_kh_app_language') === 'en'));
 
@@ -81,21 +81,18 @@ export const IllustrationCard: React.FC<IllustrationCardProps> = ({
   const cleanEn = safeEn.toLowerCase();
   const phoneticGuide = getKhmerPhonetic(safeEn);
 
-  const handlePlaySound = async (rate: number = 0.9) => {
-    if (isPlayingAudio && playingSpeed === rate) {
+  const handlePlaySound = async (rate?: number, voice?: VoiceType) => {
+    if (isPlayingAudio) {
       stopSpeaking();
       setIsPlayingAudio(false);
-      setPlayingSpeed(null);
       return;
     }
     stopSpeaking();
     setIsPlayingAudio(true);
-    setPlayingSpeed(rate);
     try {
-      await speakEnglish(safeEn, rate);
+      await speakEnglish(safeEn, rate, voice);
     } finally {
       setIsPlayingAudio(false);
-      setPlayingSpeed(null);
     }
   };
 
@@ -920,22 +917,14 @@ export const IllustrationCard: React.FC<IllustrationCardProps> = ({
           </div>
 
           {/* Quick Repeat Audio Speaker */}
-          <button
-            type="button"
-            onClick={() => handlePlaySound(0.9)}
-            className={`p-2 rounded-xl text-white shadow-xs transition-all hover:scale-105 active:scale-95 shrink-0 cursor-pointer ${
-              isPlayingAudio && playingSpeed === 0.9
-                ? 'bg-rose-600 hover:bg-rose-700 animate-pulse ring-2 ring-rose-300'
-                : 'bg-indigo-600 hover:bg-indigo-700'
-            }`}
-            title={isPlayingAudio && playingSpeed === 0.9 ? 'Stop pronunciation' : 'Listen to pronunciation'}
-          >
-            {isPlayingAudio && playingSpeed === 0.9 ? (
-              <Square className="w-4 h-4 fill-current" />
-            ) : (
-              <Volume2 className="w-4 h-4" />
-            )}
-          </button>
+          <AudioControlWithPopover
+            compact
+            speakerOnly
+            align="right"
+            isPlaying={isPlayingAudio}
+            onPlay={({ rate, voice }) => handlePlaySound(rate, voice)}
+            title={isPlayingAudio ? 'Stop pronunciation' : 'Listen to pronunciation'}
+          />
         </div>
       )}
     </div>

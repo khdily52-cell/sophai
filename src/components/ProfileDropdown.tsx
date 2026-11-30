@@ -317,14 +317,14 @@ export const ProfileDropdown: React.FC<ProfileDropdownProps> = ({
           {/* Top Profile Summary Card - Synchronized with User Cover Theme & SVG Patterns */}
           <div 
             id="profile-dropdown-cover-header"
-            className="p-3.5 sm:p-4 text-white relative overflow-hidden border-b border-indigo-400/30 shadow-lg transition-all duration-300"
+            className="p-3.5 sm:p-4 bg-slate-900 text-white relative overflow-hidden border-b border-indigo-400/30 shadow-lg transition-all duration-300"
             style={getCoverBackgroundStyle(progress.coverTheme)}
           >
             {/* Live Synchronized SVG Pattern Layer */}
             <CoverPatternLayer coverTheme={progress.coverTheme} />
 
             {/* Ambient Pi (π) Symbol Watermark */}
-            <CoverWatermarkPi sizeClass="w-24 h-24" opacity={0.12} />
+            <CoverWatermarkPi sizeClass="w-24 h-24" coverTheme={progress.coverTheme} />
 
             {/* Ambient Lighting & Glow Vignette */}
             <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/20 to-transparent pointer-events-none" />

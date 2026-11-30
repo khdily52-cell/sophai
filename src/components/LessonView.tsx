@@ -2,8 +2,6 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   CheckCircle2, 
   Play, 
-  Volume2, 
-  Square,
   BookOpen, 
   MessageSquare, 
   Sparkles, 
@@ -51,7 +49,18 @@ import { Lesson, VocabItem, DifficultyLevel, UserProgress, EnglishTense, LessonC
 import { getAllLessons } from '../utils/customContentStorage';
 import { ENGLISH_TENSES } from '../data/tensesData';
 import { GRAMMAR_FOUNDATIONS, GrammarFoundationItem } from '../data/grammarFoundations';
-import { speakEnglish, stopSpeaking, subscribeAudioState, playFanfareSound } from '../utils/audio';
+import {
+  speakEnglish,
+  stopSpeaking,
+  subscribeAudioState,
+  subscribeAudioPrefs,
+  playFanfareSound,
+  getVoiceType,
+  setVoiceType as persistVoiceType,
+  getSpeechRate,
+  setSpeechRate as persistSpeechRate,
+} from '../utils/audio';
+import { AudioControlWithPopover, VoiceType } from './AudioControlWithPopover';
 import { isLevelUnlocked, calculateLevelProgress, resolveLessonCategory, isUnrestrictedAdminOrDev, getLessonLockStatus } from '../utils/progression';
 import { LearningHeader } from './LearningHeader';
 import { IllustrationCard } from './IllustrationCard';
@@ -419,9 +428,8 @@ export const LessonView: React.FC<LessonViewProps> = ({
   );
   const [showNumberKhmer, setShowNumberKhmer] = useState<boolean>(false);
   const prevAppLanguageRef = useRef(progress.appLanguage);
-  const [speechRate, setSpeechRate] = useState<number>(1);
-  const [openSpeedMenu, setOpenSpeedMenu] = useState<boolean>(false);
-  const speedMenuRef = useRef<HTMLDivElement>(null);
+  const [speechRate, setSpeechRate] = useState<number>(() => getSpeechRate());
+  const [voiceType, setVoiceType] = useState<VoiceType>(() => getVoiceType());
   const [comprehensionAnswers, setComprehensionAnswers] = useState<{ [qId: string]: string }>({});
   const [showKhmerReading, setShowKhmerReading] = useState<boolean>(false);
   const [speechFeedback, setSpeechFeedback] = useState<{ [key: string]: 'speaking' | 'success' }>({});
@@ -554,26 +562,31 @@ export const LessonView: React.FC<LessonViewProps> = ({
   };
 
   useEffect(() => {
-    const unsub = subscribeAudioState((isSpeaking) => {
+    const unsubState = subscribeAudioState((isSpeaking) => {
       if (!isSpeaking) {
         setPlayingAudioId(null);
       }
     });
+    const unsubPrefs = subscribeAudioPrefs((prefs) => {
+      setSpeechRate(prefs.rate);
+      setVoiceType(prefs.voice);
+    });
     return () => {
-      unsub();
+      unsubState();
+      unsubPrefs();
       stopSpeaking();
     };
   }, []);
 
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (speedMenuRef.current && !speedMenuRef.current.contains(e.target as Node)) {
-        setOpenSpeedMenu(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+  const handleChangeSpeechRate = (rate: number) => {
+    setSpeechRate(rate);
+    persistSpeechRate(rate);
+  };
+
+  const handleChangeVoiceType = (nextVoice: VoiceType) => {
+    setVoiceType(nextVoice);
+    persistVoiceType(nextVoice);
+  };
 
   useEffect(() => {
     if (prevAppLanguageRef.current !== progress.appLanguage) {
@@ -584,7 +597,7 @@ export const LessonView: React.FC<LessonViewProps> = ({
     }
   }, [progress.appLanguage]);
 
-  const handleToggleAudio = async (audioId: string, text: string, rate?: number) => {
+  const handleToggleAudio = async (audioId: string, text: string, rate?: number, voice?: VoiceType) => {
     if (playingAudioId === audioId) {
       stopSpeaking();
       setPlayingAudioId(null);
@@ -592,7 +605,7 @@ export const LessonView: React.FC<LessonViewProps> = ({
     }
     stopSpeaking();
     setPlayingAudioId(audioId);
-    await speakEnglish(text, rate ?? speechRate ?? progress.speechRate);
+    await speakEnglish(text, rate ?? speechRate ?? progress.speechRate, voice ?? voiceType);
     setPlayingAudioId(null);
   };
 
@@ -638,7 +651,6 @@ export const LessonView: React.FC<LessonViewProps> = ({
       setShowKhmerReading(false);
       setShowNumberKhmer(false);
       setShowKhmerTranslation(!isEn);
-      setOpenSpeedMenu(false);
       setShowExitConfirmation(false);
 
       if (lesson.id === 'beg-5' || lesson.titleEn.toLowerCase().includes('animal')) {
@@ -823,15 +835,19 @@ export const LessonView: React.FC<LessonViewProps> = ({
     setSelectedLevelForModal(level);
   };
 
-  const handlePlayAudio = async (text: string, rateOverride?: number) => {
-    await speakEnglish(text, rateOverride ?? speechRate ?? progress.speechRate);
+  const handlePlayAudio = async (text: string, rateOverride?: number, voiceOverride?: VoiceType) => {
+    await speakEnglish(text, rateOverride ?? speechRate ?? progress.speechRate, voiceOverride ?? voiceType);
   };
 
-  const handlePlayAllDialogue = async (lesson: Lesson) => {
+  const handlePlayAllDialogue = async (lesson: Lesson, rateOverride?: number, voiceOverride?: VoiceType) => {
     if (!lesson.dialogue || lesson.dialogue.length === 0) return;
     for (let i = 0; i < lesson.dialogue.length; i++) {
       setPlayingDialogueIndex(i);
-      await speakEnglish(lesson.dialogue[i].english, speechRate ?? progress.speechRate);
+      await speakEnglish(
+        lesson.dialogue[i].english,
+        rateOverride ?? speechRate ?? progress.speechRate,
+        voiceOverride ?? voiceType
+      );
       await new Promise((res) => setTimeout(res, 600));
     }
     setPlayingDialogueIndex(null);
@@ -1867,30 +1883,40 @@ export const LessonView: React.FC<LessonViewProps> = ({
             </div>
           </div>
 
-          {/* Quick Shortcut: 12 Tenses Master Guide */}
-          <div className="font-khmer">
-            <div className="p-3.5 sm:p-4 rounded-2xl bg-gradient-to-r from-indigo-500 via-indigo-600 to-blue-600 text-white border border-indigo-400/80 flex items-center justify-between gap-3 shadow-xs">
-              <div className="flex items-center gap-3">
-                <span className="text-2xl">⚡</span>
-                <div>
-                  <h4 className="font-bold text-sm">{t.tensesTitle}</h4>
-                  <p className="text-[11px] text-indigo-100">12 English Tenses Master Guide</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  if (onNavigateToTab) {
-                    onNavigateToTab('tenses');
-                  } else {
-                    setActiveCategory('tenses');
-                  }
-                }}
-                className="px-3.5 py-1.5 rounded-xl bg-white text-indigo-900 hover:bg-indigo-50 text-xs font-bold transition shrink-0 cursor-pointer shadow-xs"
-              >
-                {t.studyTense}
-              </button>
+          {/* Quick Shortcut: 12 English Tenses Master Guide */}
+          <div
+            id="btn-lesson-12-tenses-bar"
+            onClick={() => {
+              if (onNavigateToTab) {
+                onNavigateToTab('tenses');
+              } else {
+                setActiveCategory('tenses');
+              }
+            }}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                if (onNavigateToTab) {
+                  onNavigateToTab('tenses');
+                } else {
+                  setActiveCategory('tenses');
+                }
+              }
+            }}
+            style={{ borderColor: 'var(--primary)' }}
+            className="w-full cursor-pointer rounded-2xl border-2 bg-white dark:bg-slate-900 p-4 shadow-xs hover:shadow-md active:scale-[0.99] transition-all"
+          >
+            <div className="flex items-center justify-between font-bold text-slate-900 dark:text-white">
+              <span>{isEn ? '12 English Tenses Master Guide' : '12 English Tenses Master Guide (វេយ្យាករណ៍កាលទាំង ១២)'}</span>
+              <span style={{ color: 'var(--primary)' }} aria-hidden="true">→</span>
             </div>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              {isEn
+                ? 'Master all 12 Present, Past & Future tenses with formulas, timelines, and quizzes.'
+                : 'សិក្សាកាលទាំង ១២ (Present, Past & Future) ជាមួយរូបមន្ត ឧទាហរណ៍ និងលំហាត់អនុវត្ត។'}
+            </p>
           </div>
         </div>
 
@@ -1980,12 +2006,17 @@ export const LessonView: React.FC<LessonViewProps> = ({
                         </div>
                       )}
                     </div>
-                    <button
-                      onClick={() => handlePlayAudio(ex.en)}
-                      className="p-2 rounded-lg bg-blue-50 dark:bg-slate-800 text-blue-600 dark:text-sky-300 hover:bg-blue-100 dark:hover:bg-slate-700 border border-blue-200/60 dark:border-slate-700 cursor-pointer shrink-0"
-                    >
-                      <Volume2 className="w-4 h-4" />
-                    </button>
+                    <AudioControlWithPopover
+                      compact
+                      speakerOnly
+                      align="right"
+                      speed={speechRate}
+                      onChangeSpeed={handleChangeSpeechRate}
+                      voice={voiceType}
+                      onChangeVoice={handleChangeVoiceType}
+                      onPlay={({ rate, voice }) => handlePlayAudio(ex.en, rate, voice)}
+                      title={isEn ? 'Listen to example' : 'ស្តាប់ឧទាហរណ៍'}
+                    />
                   </div>
                 ))}
               </div>
@@ -2116,12 +2147,17 @@ export const LessonView: React.FC<LessonViewProps> = ({
                         </div>
                       )}
                     </div>
-                    <button
-                      onClick={() => handlePlayAudio(ex.en)}
-                      className="p-2 rounded-lg bg-purple-50 dark:bg-slate-800 text-purple-600 dark:text-purple-300 hover:bg-purple-100 dark:hover:bg-slate-700 border border-purple-200/60 dark:border-slate-700 cursor-pointer shrink-0"
-                    >
-                      <Volume2 className="w-4 h-4" />
-                    </button>
+                    <AudioControlWithPopover
+                      compact
+                      speakerOnly
+                      align="right"
+                      speed={speechRate}
+                      onChangeSpeed={handleChangeSpeechRate}
+                      voice={voiceType}
+                      onChangeVoice={handleChangeVoiceType}
+                      onPlay={({ rate, voice }) => handlePlayAudio(ex.en, rate, voice)}
+                      title={isEn ? 'Listen to example' : 'ស្តាប់ឧទាហរណ៍'}
+                    />
                   </div>
                 ))}
               </div>
@@ -2314,15 +2350,17 @@ export const LessonView: React.FC<LessonViewProps> = ({
                           <div className="space-y-4 w-full flex flex-col justify-center text-left">
                             {/* 1. Instruction with Audio Speaker */}
                             <div className="flex items-center gap-2 text-slate-700 dark:text-slate-300">
-                              <button
-                                type="button"
-                                id="btn-lesson-instruction-speaker"
-                                onClick={() => speakEnglish("Listen and repeat.", speechRate)}
-                                className="p-1.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900 text-emerald-600 dark:text-emerald-400 transition cursor-pointer hover:scale-105 active:scale-95 shadow-2xs shrink-0"
+                              <AudioControlWithPopover
+                                compact
+                                speakerOnly
+                                playButtonId="btn-lesson-instruction-speaker"
+                                speed={speechRate}
+                                onChangeSpeed={handleChangeSpeechRate}
+                                voice={voiceType}
+                                onChangeVoice={handleChangeVoiceType}
+                                onPlay={({ rate, voice }) => speakEnglish("Listen and repeat.", rate, voice)}
                                 title={isEn ? "Listen to instruction" : "Listen to instruction / ស្តាប់ការណែនាំ"}
-                              >
-                                <Volume2 className="w-4 h-4" />
-                              </button>
+                              />
                               <span className={`text-xs sm:text-sm font-bold tracking-tight text-slate-800 dark:text-slate-200 ${displayItemKhmer ? 'font-khmer' : 'font-sans'}`}>
                                 {displayItemKhmer ? "ស្តាប់ ហើយនិយាយតាម (Listen and repeat)" : "Listen and repeat."}
                               </span>
@@ -2347,51 +2385,16 @@ export const LessonView: React.FC<LessonViewProps> = ({
                               return (
                                 <div className="space-y-1.5">
                                   <div className="flex items-center gap-2 flex-wrap">
-                                    <div className="relative inline-flex items-center gap-1 shrink-0" ref={speedMenuRef}>
-                                      <button
-                                        type="button"
-                                        id="btn-lesson-word-speaker"
-                                        onClick={() => handlePlayAudio(cleanDisplayWord, speechRate)}
-                                        className="w-7 h-7 rounded-full bg-blue-600 hover:bg-blue-700 text-white shadow-xs transition cursor-pointer hover:scale-105 active:scale-95 flex items-center justify-center shrink-0"
-                                        title={isEn ? "Listen to pronunciation" : "Listen to native pronunciation / ស្តាប់ការបញ្ចេញសំឡេង"}
-                                        aria-label="Play audio"
-                                      >
-                                        <Volume2 className="w-3.5 h-3.5" />
-                                      </button>
-                                      <button
-                                        type="button"
-                                        id="btn-lesson-speed-toggle"
-                                        onClick={() => setOpenSpeedMenu((v) => !v)}
-                                        className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-sky-50 dark:bg-sky-950/70 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-700 hover:bg-sky-100 dark:hover:bg-sky-900/70 transition cursor-pointer"
-                                        title="Audio playback speed"
-                                      >
-                                        {speechRate}x ▾
-                                      </button>
-                                      {openSpeedMenu && (
-                                        <div
-                                          id="lesson-speed-dropdown-menu"
-                                          className="absolute left-0 top-full mt-1.5 z-30 flex gap-1 p-1.5 rounded-xl bg-white dark:bg-slate-800 shadow-lg border border-slate-200 dark:border-slate-700"
-                                        >
-                                          {[0.5, 0.75, 1, 1.5].map((r) => (
-                                            <button
-                                              key={r}
-                                              type="button"
-                                              onClick={() => {
-                                                setSpeechRate(r);
-                                                setOpenSpeedMenu(false);
-                                              }}
-                                              className={`px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer transition ${
-                                                speechRate === r
-                                                  ? 'bg-indigo-600 text-white'
-                                                  : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700'
-                                              }`}
-                                            >
-                                              {r}x
-                                            </button>
-                                          ))}
-                                        </div>
-                                      )}
-                                    </div>
+                                    <AudioControlWithPopover
+                                      playButtonId="btn-lesson-word-speaker"
+                                      toggleButtonId="btn-lesson-speed-toggle"
+                                      speed={speechRate}
+                                      onChangeSpeed={handleChangeSpeechRate}
+                                      voice={voiceType}
+                                      onChangeVoice={handleChangeVoiceType}
+                                      onPlay={({ rate, voice }) => handlePlayAudio(cleanDisplayWord, rate, voice)}
+                                      title={isEn ? "Listen to pronunciation" : "Listen to native pronunciation / ស្តាប់ការបញ្ចេញសំឡេង"}
+                                    />
 
                                     <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">
                                       {cleanDisplayWord}
@@ -2486,14 +2489,17 @@ export const LessonView: React.FC<LessonViewProps> = ({
                               
                               <div className="flex items-center gap-1.5 shrink-0">
                                 {item.exampleEn && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handlePlayAudio(item.exampleEn!, speechRate)}
-                                    className="p-1.5 text-slate-500 hover:text-emerald-700 hover:bg-white dark:hover:bg-slate-800 rounded-lg transition cursor-pointer"
+                                  <AudioControlWithPopover
+                                    compact
+                                    speakerOnly
+                                    align="right"
+                                    speed={speechRate}
+                                    onChangeSpeed={handleChangeSpeechRate}
+                                    voice={voiceType}
+                                    onChangeVoice={handleChangeVoiceType}
+                                    onPlay={({ rate, voice }) => handlePlayAudio(item.exampleEn!, rate, voice)}
                                     title="Listen to example sentence"
-                                  >
-                                    <Volume2 className="w-4 h-4" />
-                                  </button>
+                                  />
                                 )}
                                 <button
                                   type="button"
@@ -2651,53 +2657,17 @@ export const LessonView: React.FC<LessonViewProps> = ({
                             </div>
                           )}
 
-                          {/* Action Buttons: Standard Audio, Slow Audio, Speak Practice with Play/Stop Toggle */}
+                          {/* Action Buttons: AudioControlWithPopover & Speak Practice */}
                           <div className="flex flex-wrap items-center gap-2 pt-1">
-                            <button
-                              type="button"
-                              onClick={() => handleToggleAudio(`ex-normal-${ex.id}`, ex.audioText, 1.0)}
-                              className={`px-3 py-2 rounded-xl text-white text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs ${
-                                playingAudioId === `ex-normal-${ex.id}`
-                                  ? 'bg-rose-600 hover:bg-rose-700 ring-2 ring-rose-300 animate-pulse'
-                                  : 'bg-indigo-600 hover:bg-indigo-700'
-                              }`}
-                              title={playingAudioId === `ex-normal-${ex.id}` ? 'Stop playback' : 'Listen standard speed'}
-                            >
-                              {playingAudioId === `ex-normal-${ex.id}` ? (
-                                <>
-                                  <Square className="w-4 h-4 fill-current" />
-                                  <span>{showKhmerTranslation ? 'បញ្ឈប់ (Stop)' : 'Stop'}</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Volume2 className="w-4 h-4" />
-                                  <span>{showKhmerTranslation ? 'ស្តាប់ធម្មតា (1.0x)' : 'Listen (1.0x)'}</span>
-                                </>
-                              )}
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => handleToggleAudio(`ex-slow-${ex.id}`, ex.audioText, 0.75)}
-                              className={`px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer border ${
-                                playingAudioId === `ex-slow-${ex.id}`
-                                  ? 'bg-rose-600 hover:bg-rose-700 text-white ring-2 ring-rose-300 animate-pulse border-rose-600'
-                                  : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'
-                              }`}
-                              title={playingAudioId === `ex-slow-${ex.id}` ? 'Stop playback' : 'Listen slow speed'}
-                            >
-                              {playingAudioId === `ex-slow-${ex.id}` ? (
-                                <>
-                                  <Square className="w-4 h-4 fill-current" />
-                                  <span>{showKhmerTranslation ? 'បញ្ឈប់ (Stop)' : 'Stop'}</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Volume2 className="w-4 h-4 text-indigo-600" />
-                                  <span>{showKhmerTranslation ? 'ស្តាប់មួយៗ (0.75x)' : 'Slow (0.75x)'}</span>
-                                </>
-                              )}
-                            </button>
+                            <AudioControlWithPopover
+                              isPlaying={playingAudioId === `ex-normal-${ex.id}`}
+                              speed={speechRate}
+                              onChangeSpeed={handleChangeSpeechRate}
+                              voice={voiceType}
+                              onChangeVoice={handleChangeVoiceType}
+                              onPlay={({ rate, voice }) => handleToggleAudio(`ex-normal-${ex.id}`, ex.audioText, rate, voice)}
+                              title={playingAudioId === `ex-normal-${ex.id}` ? 'Stop playback' : 'Listen'}
+                            />
 
                             <button
                               type="button"
@@ -2765,28 +2735,22 @@ export const LessonView: React.FC<LessonViewProps> = ({
                           </div>
 
                           <div className="flex items-center gap-2 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => handleToggleAudio('reading-passage-all', selectedLesson.reading!.textEn, 0.95)}
-                              className={`px-3 py-2 rounded-xl text-white text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs ${
-                                playingAudioId === 'reading-passage-all'
-                                  ? 'bg-rose-600 hover:bg-rose-700 ring-2 ring-rose-300 animate-pulse'
-                                  : 'bg-emerald-600 hover:bg-emerald-700'
-                              }`}
-                              title={playingAudioId === 'reading-passage-all' ? 'Stop audio' : 'Listen to passage'}
-                            >
-                              {playingAudioId === 'reading-passage-all' ? (
-                                <>
-                                  <Square className="w-4 h-4 fill-current" />
-                                  <span>{showKhmerTranslation ? 'បញ្ឈប់ (Stop)' : 'Stop'}</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Volume2 className="w-4 h-4" />
-                                  <span>{showKhmerTranslation ? 'ស្តាប់អត្ថបទទាំងមូល' : 'Listen to Passage'}</span>
-                                </>
-                              )}
-                            </button>
+                            <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-xl bg-white/85 dark:bg-slate-800/90 border border-emerald-200/80 dark:border-slate-700">
+                              <span className="text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                                {showKhmerTranslation ? 'ស្តាប់អត្ថបទ' : 'Listen'}
+                              </span>
+                              <AudioControlWithPopover
+                                compact
+                                align="right"
+                                isPlaying={playingAudioId === 'reading-passage-all'}
+                                speed={speechRate}
+                                onChangeSpeed={handleChangeSpeechRate}
+                                voice={voiceType}
+                                onChangeVoice={handleChangeVoiceType}
+                                onPlay={({ rate, voice }) => handleToggleAudio('reading-passage-all', selectedLesson.reading!.textEn, rate, voice)}
+                                title={playingAudioId === 'reading-passage-all' ? 'Stop audio' : 'Listen to passage'}
+                              />
+                            </div>
 
                             <button
                               type="button"
@@ -2944,13 +2908,21 @@ export const LessonView: React.FC<LessonViewProps> = ({
                     <div className="font-khmer text-xs text-slate-500 dark:text-slate-400">
                       {isEn ? "Click each sentence to listen to audio, or click 'Listen All':" : 'ចុចលើប្រយោគនីមួយៗដើម្បីស្តាប់សំឡេង ឬចុចប៊ូតុង "ស្តាប់ទាំងអស់"'}
                     </div>
-                    <button
-                      onClick={() => handlePlayAllDialogue(selectedLesson)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer shadow-2xs"
-                    >
-                      <Volume2 className="w-3.5 h-3.5" />
-                      <span>{isEn ? "Listen All Dialogue" : "ស្តាប់ការសន្ទនាទាំងអស់"}</span>
-                    </button>
+                    <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-xl bg-indigo-50/90 dark:bg-indigo-950/60 border border-indigo-200/80 dark:border-indigo-800/70 shrink-0">
+                      <span className="text-xs font-semibold text-indigo-800 dark:text-indigo-200">
+                        {isEn ? "Listen All" : "ស្តាប់ទាំងអស់"}
+                      </span>
+                      <AudioControlWithPopover
+                        compact
+                        align="right"
+                        speed={speechRate}
+                        onChangeSpeed={handleChangeSpeechRate}
+                        voice={voiceType}
+                        onChangeVoice={handleChangeVoiceType}
+                        onPlay={({ rate, voice }) => handlePlayAllDialogue(selectedLesson, rate, voice)}
+                        title={isEn ? "Listen All Dialogue" : "ស្តាប់ការសន្ទនាទាំងអស់"}
+                      />
+                    </div>
                   </div>
 
                   <div className="space-y-3">
@@ -2968,7 +2940,18 @@ export const LessonView: React.FC<LessonViewProps> = ({
                           <span className="text-xs font-bold text-indigo-700 dark:text-indigo-300 font-mono">
                             {line.speaker}:
                           </span>
-                          <Volume2 className="w-3.5 h-3.5 text-slate-400" />
+                          <AudioControlWithPopover
+                            compact
+                            speakerOnly
+                            align="right"
+                            stopPropagation
+                            speed={speechRate}
+                            onChangeSpeed={handleChangeSpeechRate}
+                            voice={voiceType}
+                            onChangeVoice={handleChangeVoiceType}
+                            onPlay={({ rate, voice }) => handlePlayAudio(line.english, rate, voice)}
+                            title={isEn ? "Listen to line" : "ស្តាប់ប្រយោគ"}
+                          />
                         </div>
                         <p className="text-sm font-semibold text-slate-900 dark:text-white">{line.english}</p>
                         {showKhmerTranslation && (
@@ -3047,14 +3030,19 @@ export const LessonView: React.FC<LessonViewProps> = ({
                     </h4>
                     {selectedLesson.grammar.examples && selectedLesson.grammar.examples.map((ex, i) => (
                       <div key={i} className="p-3 bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700/80 rounded-xl space-y-1">
-                        <div className="flex items-center justify-between text-sm font-semibold text-slate-900 dark:text-white">
+                        <div className="flex items-center justify-between gap-2 text-sm font-semibold text-slate-900 dark:text-white">
                           <span>{ex.en}</span>
-                          <button
-                            onClick={() => handlePlayAudio(ex.en, speechRate)}
-                            className="p-1 text-slate-400 hover:text-blue-600 dark:hover:text-sky-400 cursor-pointer"
-                          >
-                            <Volume2 className="w-3.5 h-3.5" />
-                          </button>
+                          <AudioControlWithPopover
+                            compact
+                            speakerOnly
+                            align="right"
+                            speed={speechRate}
+                            onChangeSpeed={handleChangeSpeechRate}
+                            voice={voiceType}
+                            onChangeVoice={handleChangeVoiceType}
+                            onPlay={({ rate, voice }) => handlePlayAudio(ex.en, rate, voice)}
+                            title={isEn ? 'Listen to example' : 'ស្តាប់ឧទាហរណ៍'}
+                          />
                         </div>
                         {showKhmerTranslation && ex.kh && <div className="font-khmer text-xs text-slate-600 dark:text-slate-300">{ex.kh}</div>}
                         {showKhmerTranslation && ex.tip && (

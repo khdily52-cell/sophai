@@ -22,6 +22,7 @@ import {
 import { EnglishTense, UserProgress } from '../types';
 import { ENGLISH_TENSES } from '../data/tensesData';
 import { speakEnglish } from '../utils/audio';
+import { AudioControlWithPopover, VoiceType } from './AudioControlWithPopover';
 import { getLevelPassThreshold } from '../utils/brandConfig';
 import {
   TenseCategory,
@@ -136,8 +137,8 @@ export const TensesExplorer: React.FC<TensesExplorerProps> = ({
     return matchesCat && matchesSearch;
   });
 
-  const handleSpeak = async (text: string) => {
-    await speakEnglish(text, progress.speechRate);
+  const handleSpeak = async (text: string, rate?: number, voice?: VoiceType) => {
+    await speakEnglish(text, rate ?? progress.speechRate, voice);
   };
 
   const handleSelectMainCategory = (cat: TenseCategory) => {
@@ -191,7 +192,24 @@ export const TensesExplorer: React.FC<TensesExplorerProps> = ({
     handleQuiz(tense.id);
   };
 
+  const isCategorySubLessonsDone = (cat: TenseCategory): boolean => {
+    const subTenses = ENGLISH_TENSES.filter((t) => t.category === cat);
+    return (
+      subTenses.length > 0 &&
+      subTenses.every((t) => isTenseStudied(t.id, progress) || isTenseQuizPassed(t.id, progress))
+    );
+  };
+
   const handleLaunchCategoryMasteryQuiz = (cat: TenseCategory) => {
+    if (!isPrivilegedUnrestricted && !isCategorySubLessonsDone(cat)) {
+      const totalSub = ENGLISH_TENSES.filter((t) => t.category === cat).length;
+      setLockNotice(
+        isEn
+          ? `Final combined quiz is locked. Complete all ${totalSub} sub-lessons first.`
+          : `តេស្តសរុបចុងក្រោយជាប់សោ។ សូមរៀនបញ្ចប់មេរៀនរងទាំង ${totalSub} ជាមុនសិន។`
+      );
+      return;
+    }
     const catIds = ENGLISH_TENSES.filter((t) => t.category === cat).map((t) => t.id);
     onMarkTenseStudied?.([...catIds, `tense-cat-${cat}`]);
     handleQuiz(`tense-cat-${cat}`);
@@ -394,9 +412,19 @@ export const TensesExplorer: React.FC<TensesExplorerProps> = ({
                   <Volume2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                   <span>{isEn ? 'Real-World Examples with Audio' : 'ប្រយោគគំរូជាក់ស្តែង (Real-world Examples with Audio)'}</span>
                 </div>
-                <span className="text-[11px] text-slate-500 dark:text-slate-400 font-khmer">
-                  {isEn ? 'Tap audio icon to listen' : 'ចុចរូបសំឡេងដើម្បីស្តាប់'}
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 font-khmer hidden sm:inline">
+                    {isEn ? 'Tap audio icon to listen' : 'ចុចរូបសំឡេងដើម្បីស្តាប់'}
+                  </span>
+                  {tense.examples[0] && (
+                    <AudioControlWithPopover
+                      compact
+                      align="right"
+                      onPlay={({ rate, voice }) => handleSpeak(tense.examples[0].en, rate, voice)}
+                      title="Listen to example with speed & voice options"
+                    />
+                  )}
+                </div>
               </div>
 
               <div className="space-y-2">
@@ -422,14 +450,13 @@ export const TensesExplorer: React.FC<TensesExplorerProps> = ({
                         </>
                       )}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => handleSpeak(ex.en)}
+                    <AudioControlWithPopover
+                      compact
+                      speakerOnly
+                      align="right"
+                      onPlay={({ rate, voice }) => handleSpeak(ex.en, rate, voice)}
                       title="Listen to native pronunciation"
-                      className="p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 text-slate-600 dark:text-slate-200 hover:text-emerald-700 dark:hover:text-emerald-300 transition cursor-pointer shrink-0 shadow-2xs"
-                    >
-                      <Volume2 className="w-3.5 h-3.5" />
-                    </button>
+                    />
                   </div>
                 ))}
               </div>
@@ -469,18 +496,19 @@ export const TensesExplorer: React.FC<TensesExplorerProps> = ({
                             </div>
                           )}
                         </div>
-                        <button
-                          type="button"
-                          onClick={() =>
+                        <AudioControlWithPopover
+                          compact
+                          speakerOnly
+                          align="right"
+                          onPlay={({ rate, voice }) =>
                             handleSpeak(
-                              `${qa.questionEn.replace(/^Q:\s*/i, '')} ${qa.answerEn.replace(/^A:\s*/i, '')}`
+                              `${qa.questionEn.replace(/^Q:\s*/i, '')} ${qa.answerEn.replace(/^A:\s*/i, '')}`,
+                              rate,
+                              voice
                             )
                           }
                           title="Listen to Q&A"
-                          className="p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 text-slate-600 dark:text-slate-200 hover:text-indigo-700 dark:hover:text-indigo-300 transition cursor-pointer shrink-0 shadow-2xs"
-                        >
-                          <Volume2 className="w-3.5 h-3.5" />
-                        </button>
+                        />
                       </div>
 
                       <div className="p-2.5 rounded-lg bg-emerald-50/80 dark:bg-emerald-950/50 border border-emerald-200/80 dark:border-emerald-800/60 space-y-0.5">
@@ -567,11 +595,7 @@ export const TensesExplorer: React.FC<TensesExplorerProps> = ({
                 className="btn-accent-next inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-white font-bold text-xs sm:text-sm transition-all cursor-pointer active:scale-95"
               >
                 <HelpCircle className="w-4 h-4" />
-                <span>
-                  {isEn
-                    ? `Take Quiz for ${tense.tenseNameEn} (${passThreshold}%+)`
-                    : `ធ្វើតេស្ត ${tense.tenseNameEn} (ជាប់ ≥${passThreshold}%)`}
-                </span>
+                <span>Take Quiz</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>
@@ -750,6 +774,15 @@ export const TensesExplorer: React.FC<TensesExplorerProps> = ({
       {/* Overview (3 Main Tenses) OR Focused Sub-Tense Drill-Down View */}
       {activeMainSection ? (() => {
         const catProgress = getCategoryProgress(activeMainSection.category);
+        const categorySubTenses = ENGLISH_TENSES.filter(
+          (t) => t.category === activeMainSection.category
+        );
+        const completedSubCount = categorySubTenses.filter(
+          (t) => isTenseStudied(t.id, progress) || isTenseQuizPassed(t.id, progress)
+        ).length;
+        const allSubLessonsDone =
+          categorySubTenses.length > 0 && completedSubCount === categorySubTenses.length;
+        const isCatQuizLocked = !isPrivilegedUnrestricted && !allSubLessonsDone;
 
         return (
           <section
@@ -844,16 +877,41 @@ export const TensesExplorer: React.FC<TensesExplorerProps> = ({
                   <button
                     type="button"
                     id={`btn-start-cat-quiz-${activeMainSection.category}`}
+                    disabled={isCatQuizLocked}
                     onClick={() => handleLaunchCategoryMasteryQuiz(activeMainSection.category)}
-                    className="btn-accent-next px-4 py-2.5 rounded-xl text-white text-xs sm:text-sm font-bold transition-all cursor-pointer inline-flex items-center gap-2 active:scale-95"
+                    title={
+                      isCatQuizLocked
+                        ? isEn
+                          ? `Complete all ${categorySubTenses.length} sub-lessons first`
+                          : `សូមបញ្ចប់មេរៀនរងទាំង ${categorySubTenses.length} ជាមុនសិន`
+                        : undefined
+                    }
+                    className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all inline-flex items-center gap-2 ${
+                      isCatQuizLocked
+                        ? 'bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-300 dark:border-slate-700 cursor-not-allowed opacity-80'
+                        : 'btn-accent-next text-white cursor-pointer active:scale-95'
+                    }`}
                   >
-                    <HelpCircle className="w-4 h-4" />
-                    <span>
-                      {isEn
-                        ? `Take ${activeMainSection.category.toUpperCase()} Tenses Quiz (20 Qs)`
-                        : `ធ្វើតេស្ត ${activeMainSection.titleKh} (២០ សំណួរ)`}
-                    </span>
-                    <ArrowRight className="w-4 h-4" />
+                    {isCatQuizLocked ? (
+                      <>
+                        <Lock className="w-4 h-4 shrink-0" />
+                        <span>
+                          {isEn
+                            ? `Locked (${completedSubCount}/${categorySubTenses.length} Done)`
+                            : `ជាប់សោ (${completedSubCount}/${categorySubTenses.length})`}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <HelpCircle className="w-4 h-4" />
+                        <span>
+                          {isEn
+                            ? `Take ${activeMainSection.category.toUpperCase()} Tenses Quiz (20 Qs)`
+                            : `ធ្វើតេស្ត ${activeMainSection.titleKh} (២០ សំណួរ)`}
+                        </span>
+                        <ArrowRight className="w-4 h-4" />
+                      </>
+                    )}
                   </button>
                 </div>
               </div>

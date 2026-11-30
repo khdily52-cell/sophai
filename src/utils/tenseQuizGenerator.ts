@@ -666,6 +666,9 @@ export function resolveTenseCategoryFromId(targetId?: string): TenseCategory | u
 }
 
 export function resolveTenseQuizTitle(targetId: string, isEn: boolean): string {
+  if (targetId === 'tense-all-mixed') {
+    return isEn ? 'All 12 Tenses Mixed Quiz' : 'តេស្តចម្រុះកាលទាំង ១២ (All 12 Tenses Mixed)';
+  }
   if (targetId === 'tense-cat-present') {
     return isEn ? 'Present Tenses Mastery Quiz' : 'តេស្តវាស់សមត្ថភាព Present Tenses';
   }
@@ -683,6 +686,11 @@ export function resolveTenseQuizTitle(targetId: string, isEn: boolean): string {
 }
 
 export function getQuizQuestionsForTenseTarget(targetId: string): QuizQuestion[] {
+  if (targetId === 'tense-all-mixed') {
+    const pool = ENGLISH_TENSES.flatMap((t) => buildQuestionsForSingleTense(t, targetId));
+    return pool.sort(() => 0.5 - Math.random()).slice(0, 24);
+  }
+
   if (targetId === 'tense-cat-present' || targetId === 'tense-cat-past' || targetId === 'tense-cat-future') {
     const category = targetId.replace('tense-cat-', '') as TenseCategory;
     const catTenses = ENGLISH_TENSES.filter((t) => t.category === category);

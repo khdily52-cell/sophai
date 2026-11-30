@@ -947,6 +947,8 @@ export const WeeklyStudyPlanTable: React.FC<WeeklyStudyPlanTableProps> = ({
             width: captureWidth,
             height: captureHeight,
             pixelRatio: 2,
+            skipFonts: true,
+            fontEmbedCSS: '',
             style: {
               margin: '0',
               height: 'auto',

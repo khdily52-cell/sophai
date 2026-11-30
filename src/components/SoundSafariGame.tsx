@@ -991,12 +991,12 @@ const saveSafariProgress = (data: SafariProgressData) => {
 
 const shuffle = <T,>(arr: T[]): T[] => [...arr].sort(() => Math.random() - 0.5);
 
-function speak(text: string) {
+function speak(text: string, rate = 0.88) {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
   window.speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
   u.lang = "en-US";
-  u.rate = 0.88;
+  u.rate = rate;
   window.speechSynthesis.speak(u);
 }
 
@@ -1049,9 +1049,9 @@ export default function SoundSafariGame({ onExit, progress, onUpdateProgress }: 
   }, [currentItem, currentLevelConfig.items]);
 
   // Pronounce audio on-demand (Does NOT spoil answer in text!)
-  const playAudioPrompt = useCallback(() => {
+  const playAudioPrompt = useCallback((rate = 0.88) => {
     if (!currentItem) return;
-    speak(`Can you find the ${currentItem.word}?`);
+    speak(`Can you find the ${currentItem.word}?`, rate);
   }, [currentItem]);
 
   // Auto-speak once when a new question loads
@@ -1242,79 +1242,87 @@ export default function SoundSafariGame({ onExit, progress, onUpdateProgress }: 
         </div>
       </header>
 
-      {/* 3. MAIN GAMEPLAY ARENA: COMPACT AUDIO PROMPT + CLEAN PROPORTIONAL PICTURE CARDS */}
-      <main className="relative z-20 mx-auto flex flex-1 flex-col items-center justify-center p-4 sm:p-6 w-full max-w-4xl gap-4 sm:gap-5">
-        <div className="w-full max-w-xl space-y-2.5">
-          <h2 className="text-center text-lg sm:text-xl font-bold text-slate-800 dark:text-slate-100">
-            Listen &amp; Match
-          </h2>
+      {/* 3. MAIN GAMEPLAY ARENA: UPGRADED LISTEN & MATCH BOARD */}
+      <main className="relative z-20 mx-auto flex flex-1 flex-col items-center justify-center p-4 sm:p-6 w-full max-w-4xl gap-4">
+        <div className="w-full max-w-3xl relative overflow-hidden rounded-3xl bg-gradient-to-b from-sky-50 via-indigo-50/60 to-amber-50/60 dark:from-slate-900 dark:via-indigo-950/60 dark:to-slate-900 p-4 sm:p-6 border border-slate-200/80 dark:border-slate-700/80 shadow-md">
+          <span className="pointer-events-none absolute -top-4 -right-3 text-6xl opacity-15 animate-pulse select-none">✨</span>
 
-          {/* A. COMPACT SOFT AUDIO PROMPT BANNER */}
-          <div className="flex items-center gap-3 rounded-2xl bg-indigo-100/90 dark:bg-indigo-950/70 border border-indigo-200 dark:border-indigo-800 text-slate-900 dark:text-slate-100 p-3.5 shadow-sm">
+          <div className="relative z-10 flex items-center justify-between gap-2 mb-2.5">
+            <span className="px-3 py-1 rounded-full text-xs font-extrabold tracking-wide bg-gradient-to-r from-indigo-600 to-sky-500 text-white shadow-xs">
+              🎮 Listen &amp; Match
+            </span>
             <button
               type="button"
-              onClick={playAudioPrompt}
-              className="w-8 h-8 rounded-full bg-blue-600 hover:bg-blue-700 text-white flex items-center justify-center text-sm shrink-0 transition active:scale-95 cursor-pointer"
+              onClick={() => playAudioPrompt(1)}
+              className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition active:scale-95 cursor-pointer inline-flex items-center gap-1.5"
               aria-label="Replay pronunciation"
               title="Click to hear word"
             >
-              <Volume2 className="w-4 h-4 text-white" />
+              <span>🔊 1x Play</span>
             </button>
-            <p className="text-sm font-medium leading-snug text-slate-800 dark:text-slate-100">
-              Listen carefully and tap the matching illustration
-            </p>
           </div>
-        </div>
 
-        {/* B. CHOICE CARDS: 4 Clean Proportional Cards (No oversized outer box or redundant inner box) */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5 sm:gap-4 w-full max-w-3xl justify-items-center items-center">
-          {choices.map((item) => {
-            const isSelected = selectedItemId === item.id;
-            const isCorrect = isSelected && item.id === currentItem.id;
-            const isWrong = isSelected && item.id !== currentItem.id;
+          <p className="relative z-10 text-xs sm:text-sm font-medium text-slate-600 dark:text-slate-300 mb-4">
+            Listen carefully and tap the matching illustration
+          </p>
 
-            return (
-              <button
-                key={item.id}
-                type="button"
-                disabled={isAnswering}
-                onClick={() => handleSelectChoice(item)}
-                className={`relative w-full aspect-square rounded-2xl bg-white/95 dark:bg-slate-800/95 border-2 flex items-center justify-center p-3 shadow-sm transition-all duration-200 cursor-pointer select-none ${
-                  item.themeColor
-                } ${
-                  isCorrect
-                    ? "!border-emerald-500 ring-4 ring-emerald-400/40 bg-emerald-50 dark:bg-emerald-950/60 scale-[1.03]"
-                    : ""
-                } ${
-                  isWrong
-                    ? "!border-rose-500 opacity-60 bg-rose-50 dark:bg-rose-950/60 scale-95"
-                    : "hover:border-indigo-400 hover:-translate-y-1 hover:shadow-md"
-                }`}
-                aria-label="Illustration choice"
-              >
-                <div className="w-24 h-24 sm:w-28 sm:h-28 md:w-32 md:h-32 flex items-center justify-center [&>svg]:w-full [&>svg]:h-full [&>svg]:object-contain [&>svg]:drop-shadow-sm">
-                  {item.svg}
-                </div>
+          <div className="relative z-10 grid grid-cols-2 md:grid-cols-4 gap-3.5">
+            {choices.map((item) => {
+              const isSelected = selectedItemId === item.id;
+              const isCorrect = isSelected && item.id === currentItem.id;
+              const isWrong = isSelected && item.id !== currentItem.id;
 
-                {/* Instant Correct / Wrong Badge */}
-                {isCorrect && (
-                  <div className="absolute top-2.5 right-2.5 w-6 h-6 rounded-full bg-emerald-500 text-white flex items-center justify-center shadow-sm animate-in zoom-in-75">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  disabled={isAnswering}
+                  onClick={() => handleSelectChoice(item)}
+                  className={`group relative w-full rounded-2xl border-2 bg-gradient-to-br from-white/95 to-white/75 dark:from-slate-800 dark:to-slate-800/90 p-4 sm:p-5 flex flex-col items-center justify-center gap-2 shadow-xs hover:scale-[1.02] active:scale-[0.98] transition cursor-pointer select-none ${
+                    item.themeColor
+                  } ${
+                    isCorrect
+                      ? "!border-emerald-500 ring-4 ring-emerald-400/40 !from-emerald-50 !to-emerald-100/80 dark:!from-emerald-950/70 dark:!to-emerald-900/50 scale-[1.03]"
+                      : ""
+                  } ${
+                    isWrong
+                      ? "!border-rose-500 opacity-65 !from-rose-50 !to-rose-100/80 dark:!from-rose-950/70 dark:!to-rose-900/50 scale-95"
+                      : "hover:border-indigo-400 hover:shadow-md"
+                  }`}
+                  aria-label="Illustration choice"
+                >
+                  <div className="w-24 h-24 sm:w-28 sm:h-28 flex items-center justify-center drop-shadow-xs group-hover:scale-110 transition [&>svg]:w-full [&>svg]:h-full [&>svg]:object-contain">
+                    {item.svg}
                   </div>
-                )}
-                {isWrong && (
-                  <div className="absolute top-2.5 right-2.5 w-6 h-6 rounded-full bg-rose-500 text-white flex items-center justify-center shadow-sm animate-in zoom-in-75">
-                    <X className="w-3.5 h-3.5" />
-                  </div>
-                )}
-              </button>
-            );
-          })}
+                  <span className="h-4 flex items-center text-xs font-bold text-slate-700 dark:text-slate-200">
+                    {selectedItemId ? item.word : ""}
+                  </span>
+
+                  {/* Instant Correct / Wrong Badge */}
+                  {isCorrect && (
+                    <div className="absolute top-2.5 right-2.5 w-6 h-6 rounded-full bg-emerald-500 text-white flex items-center justify-center shadow-sm animate-in zoom-in-75">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                    </div>
+                  )}
+                  {isWrong && (
+                    <div className="absolute top-2.5 right-2.5 w-6 h-6 rounded-full bg-rose-500 text-white flex items-center justify-center shadow-sm animate-in zoom-in-75">
+                      <X className="w-3.5 h-3.5" />
+                    </div>
+                  )}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {/* C. FOOTER SCORE HINT */}
         <div className="text-center text-xs font-semibold text-slate-600 dark:text-slate-300 bg-white/80 dark:bg-slate-800/80 backdrop-blur-sm px-4 py-1.5 rounded-full border border-slate-200/70 dark:border-slate-700 shadow-2xs">
-          <span>Correct: <strong className="text-emerald-700 dark:text-emerald-400">{correctCount}</strong> of 20 • Need at least 10 (50%) to unlock Level 2</span>
+          <span>
+            Correct: <strong className="text-emerald-700 dark:text-emerald-400">{correctCount}</strong> of 20 •{" "}
+            {currentLevelNum < 3
+              ? `Need at least 10 (50%) to unlock Level ${currentLevelNum + 1}`
+              : "Score 10+ (50%) to pass this level"}
+          </span>
         </div>
       </main>
 

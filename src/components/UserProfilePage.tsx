@@ -42,7 +42,8 @@ import {
   ShieldAlert,
   PenTool,
   Award,
-  Crop
+  Crop,
+  ChevronDown
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { UserProgress, UserRole, UserGender, LearningGoal, UserCoverConfig, CoverThemeType, TwoFactorMethod, AvatarCropConfig } from '../types';
@@ -408,6 +409,7 @@ export const UserProfilePage: React.FC<UserProfilePageProps> = ({
   const [coverCategory, setCoverCategory] = useState<CoverThemeType>(currentCover.type || 'gradient');
   const [customCoverUrl, setCustomCoverUrl] = useState('');
   const [isCoverModalOpen, setIsCoverModalOpen] = useState(false);
+  const [isMissingExpanded, setIsMissingExpanded] = useState(false);
 
   // Avatar Modal State
   const [isAvatarModalOpen, setIsAvatarModalOpen] = useState(false);
@@ -1107,39 +1109,33 @@ export const UserProfilePage: React.FC<UserProfilePageProps> = ({
       {/* ========================================================
           1. RICH COVER BANNER & HEADER CARD
          ======================================================== */}
-      <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-xl overflow-hidden relative">
-        {/* Cover Banner Container - Compact Sleek Proportion */}
+      <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-xl overflow-visible relative">
+        {/* Cover Banner Container - Straight Clean Edge */}
         <div 
           id="profile-cover-banner"
           style={getCoverBackgroundStyle(currentCover)}
-          className="w-full h-36 sm:h-40 md:h-44 max-h-[175px] relative overflow-hidden transition-all duration-300 group"
+          className="relative h-44 w-full overflow-hidden rounded-t-3xl border-b border-slate-200 dark:border-slate-800 bg-rose-900 transition-all duration-300 group"
         >
           {/* Dynamic Rich SVG Pattern Layer */}
           <CoverPatternLayer coverTheme={currentCover} />
 
           {/* Ambient Pi Symbol (π) Watermark on Cover Banner */}
-          <CoverWatermarkPi sizeClass="w-28 h-28 sm:w-36 sm:h-36" opacity={0.12} />
+          <CoverWatermarkPi sizeClass="w-28 h-28 sm:w-36 sm:h-36" coverTheme={currentCover} />
 
           {/* Ambient Lighting Vignette */}
-          <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/15 to-transparent pointer-events-none" />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-black/10 to-transparent pointer-events-none" />
 
           {/* Floating "ប្ដូរគម្រប / Change Cover" Button -> Opens Cover Customizer Modal */}
           <button
             id="btn-change-profile-cover"
             type="button"
             onClick={() => setIsCoverModalOpen(true)}
-            className="absolute bottom-3 right-3 sm:bottom-3.5 sm:right-5 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900/85 hover:bg-slate-900 text-white text-xs font-semibold backdrop-blur-md border border-white/25 shadow-lg transition-all hover:scale-105 active:scale-95 cursor-pointer z-10"
+            className="font-cover-ui absolute top-3 right-3 sm:top-3.5 sm:right-4 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900/75 hover:bg-slate-900/90 text-white text-xs font-semibold backdrop-blur-md border border-white/20 shadow-md transition-all hover:scale-102 active:scale-95 cursor-pointer z-10"
             title={isEn ? 'Customize profile cover banner' : 'ប្ដូររូប ឬពណ៌គម្របប្រវត្តិរូប'}
           >
             <Palette className="w-3.5 h-3.5 text-amber-300" />
-            <span className="font-khmer">{isEn ? 'Change Cover' : 'ប្ដូរគម្រប'}</span>
+            <span>{isEn ? 'Change Cover' : 'ប្ដូរគម្រប'}</span>
           </button>
-
-          {/* Cover Info Tag (Optional subtle pill at top-left) */}
-          <div className="absolute top-3 left-3 sm:top-3.5 sm:left-4 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/40 text-white/90 text-[10.5px] font-mono backdrop-blur-md border border-white/10 pointer-events-none">
-            <Sparkles className="w-3 h-3 text-amber-300" />
-            <span>{currentCover.title || 'Custom Theme'}</span>
-          </div>
         </div>
 
         {/* Profile Header Details Bar (Avatar + Details + Completion Ring) */}
@@ -1292,98 +1288,122 @@ export const UserProfilePage: React.FC<UserProfilePageProps> = ({
             </div>
 
             {/* ========================================================
-                2. PROFILE COMPLETION WIDGET (Beside Banner / Header)
+                2. COMPACT PROFILE COMPLETION BADGE WITH EXPANDABLE MISSING ITEMS
                ======================================================== */}
-            <div 
+            <div
               id="profile-completion-card"
-              className="bg-slate-50 dark:bg-slate-800/80 rounded-2xl p-3 sm:p-4 border border-slate-200 dark:border-slate-700 shadow-sm flex items-center gap-3 sm:gap-4 w-full sm:w-auto sm:min-w-[320px] max-w-full shrink-0 self-stretch sm:self-auto overflow-hidden"
+              className="relative self-center md:self-end shrink-0 font-cover-ui z-30"
             >
-              {/* Circular Progress Ring */}
-              <div className="relative shrink-0 flex items-center justify-center">
-                <svg viewBox="0 0 80 80" className="w-16 h-16 sm:w-20 sm:h-20 shrink-0 transform -rotate-90">
-                  <circle
-                    cx="40"
-                    cy="40"
-                    r="34"
-                    stroke="currentColor"
-                    strokeWidth="7"
-                    className="text-slate-200 dark:text-slate-700"
-                    fill="transparent"
-                  />
-                  <circle
-                    cx="40"
-                    cy="40"
-                    r="34"
-                    stroke="url(#completionGrad)"
-                    strokeWidth="7"
-                    strokeDasharray={2 * Math.PI * 34}
-                    strokeDashoffset={2 * Math.PI * 34 - (completeness.percentage / 100) * (2 * Math.PI * 34)}
-                    strokeLinecap="round"
-                    className="transition-all duration-700 ease-out"
-                    fill="transparent"
-                  />
-                  <defs>
-                    <linearGradient id="completionGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                      <stop offset="0%" stopColor="var(--primary)" />
-                      <stop offset="60%" stopColor="var(--primary-hover)" />
-                      <stop offset="100%" stopColor="#f59e0b" />
-                    </linearGradient>
-                  </defs>
-                </svg>
-                <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
-                  <span className="text-sm sm:text-lg font-black text-slate-900 dark:text-white leading-tight">
+              <button
+                type="button"
+                id="btn-toggle-profile-missing"
+                aria-expanded={isMissingExpanded}
+                onClick={() => setIsMissingExpanded((prev) => !prev)}
+                title={
+                  completeness.missingFields.length > 0
+                    ? isEn
+                      ? 'Show missing profile items'
+                      : 'បង្ហាញព័ត៌មានដែលនៅខ្វះ'
+                    : isEn
+                    ? 'Profile completed'
+                    : 'ព័ត៌មានពេញលេញ'
+                }
+                className="inline-flex items-center gap-2 px-2.5 py-2 rounded-2xl bg-slate-50 dark:bg-slate-800/90 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xs transition cursor-pointer"
+              >
+                <div className="relative w-12 h-12 sm:w-14 sm:h-14 shrink-0 flex items-center justify-center">
+                  <svg viewBox="0 0 80 80" className="w-full h-full transform -rotate-90">
+                    <circle
+                      cx="40"
+                      cy="40"
+                      r="34"
+                      stroke="currentColor"
+                      strokeWidth="7"
+                      className="text-slate-200 dark:text-slate-700"
+                      fill="transparent"
+                    />
+                    <circle
+                      cx="40"
+                      cy="40"
+                      r="34"
+                      stroke="url(#completionGrad)"
+                      strokeWidth="7"
+                      strokeDasharray={2 * Math.PI * 34}
+                      strokeDashoffset={2 * Math.PI * 34 - (completeness.percentage / 100) * (2 * Math.PI * 34)}
+                      strokeLinecap="round"
+                      className="transition-all duration-700 ease-out"
+                      fill="transparent"
+                    />
+                    <defs>
+                      <linearGradient id="completionGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stopColor="var(--primary)" />
+                        <stop offset="60%" stopColor="var(--primary-hover)" />
+                        <stop offset="100%" stopColor="#f59e0b" />
+                      </linearGradient>
+                    </defs>
+                  </svg>
+                  <span className="absolute inset-0 flex items-center justify-center text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white pointer-events-none">
                     {completeness.percentage}%
-                  </span>
-                </div>
-              </div>
-
-              {/* Progress Details & Suggestions */}
-              <div className="min-w-0 flex-1 space-y-1 overflow-hidden">
-                <div className="flex items-center justify-between gap-1.5 flex-wrap sm:flex-nowrap">
-                  <span className="text-xs font-bold text-slate-900 dark:text-white font-khmer truncate">
-                    {isEn ? 'Profile Completeness' : 'ភាពពេញលេញនៃគណនី'}
-                  </span>
-                  <span className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 font-khmer shrink-0">
-                    {isEn ? `${completeness.percentage}% Completed` : `${completeness.percentage}% បានបំពេញ`}
                   </span>
                 </div>
 
                 {completeness.missingFields.length > 0 ? (
-                  <div className="space-y-1">
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-1">
-                      {isEn ? 'Remaining suggestion:' : 'ការណែនាំដើម្បីបង្គ្រប់:'}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const firstMissing = completeness.missingFields[0];
-                        if (firstMissing) {
-                          if (firstMissing.id === 'avatar') {
-                            setIsAvatarModalOpen(true);
-                          } else {
-                            setActiveTab(firstMissing.tabTarget);
-                            setTimeout(() => {
-                              const el = document.getElementById(firstMissing.fieldId);
-                              if (el) el.focus();
-                            }, 100);
-                          }
-                        }
-                      }}
-                      className="text-left w-full text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 hover:underline flex items-center gap-1 font-khmer truncate cursor-pointer"
-                    >
-                      <Sparkles className="w-3 h-3 shrink-0 text-amber-500" />
-                      <span className="truncate">
-                        + {completeness.missingFields[0].nameKh}
-                      </span>
-                    </button>
-                  </div>
+                  <ChevronDown
+                    className={`w-4 h-4 text-slate-500 dark:text-slate-400 transition-transform duration-150 ${
+                      isMissingExpanded ? 'rotate-180 text-indigo-600 dark:text-indigo-400' : ''
+                    }`}
+                  />
                 ) : (
-                  <div className="flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400 font-bold font-khmer">
-                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">{isEn ? 'Profile 100% Completed!' : 'ព័ត៌មានពេញលេញ ១០០% 🎉'}</span>
-                  </div>
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                 )}
-              </div>
+              </button>
+
+              {isMissingExpanded && (
+                <div
+                  id="profile-missing-items-panel"
+                  className="absolute left-1/2 -translate-x-1/2 md:left-auto md:translate-x-0 md:right-0 top-full mt-2 w-64 max-w-[85vw] rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl p-2.5 space-y-1 animate-in fade-in zoom-in-95 duration-150 z-30"
+                >
+                  {completeness.missingFields.length > 0 ? (
+                    <>
+                      <div className="px-2 py-1 text-[10.5px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                        {isEn ? 'Missing Items' : 'ព័ត៌មាននៅខ្វះ'}
+                      </div>
+                      <div className="max-h-56 overflow-y-auto space-y-0.5">
+                        {completeness.missingFields.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => {
+                              setIsMissingExpanded(false);
+                              if (item.id === 'avatar') {
+                                setIsAvatarModalOpen(true);
+                              } else if (item.id === 'cover') {
+                                setIsCoverModalOpen(true);
+                              } else {
+                                setActiveTab(item.tabTarget);
+                                setTimeout(() => {
+                                  const el = document.getElementById(item.fieldId);
+                                  if (el) el.focus();
+                                }, 100);
+                              }
+                            }}
+                            className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-left text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 hover:text-indigo-700 dark:hover:text-indigo-300 transition cursor-pointer"
+                          >
+                            <span className="truncate">+ {isEn ? item.nameEn : item.nameKh}</span>
+                            <span className="text-[10px] font-semibold text-slate-400 shrink-0">
+                              +{item.weight}%
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  ) : (
+                    <div className="flex items-center gap-2 px-2 py-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      <span>{isEn ? 'All profile items complete' : 'ព័ត៌មានពេញលេញ ១០០%'}</span>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </div>

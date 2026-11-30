@@ -1,7 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { 
   Search, 
-  Volume2, 
   Bookmark, 
   BookmarkCheck, 
   Check, 
@@ -21,7 +20,16 @@ import {
 } from 'lucide-react';
 import { VocabItem, DifficultyLevel, UserProgress } from '../types';
 import { getAllVocab, purgeStaleWordCache, clearCachedWord } from '../utils/customContentStorage';
-import { speakEnglish, playAudioUrl } from '../utils/audio';
+import {
+  speakEnglish,
+  playAudioUrl,
+  subscribeAudioPrefs,
+  getVoiceType,
+  setVoiceType as persistVoiceType,
+  getSpeechRate,
+  setSpeechRate as persistSpeechRate,
+} from '../utils/audio';
+import { AudioControlWithPopover, VoiceType } from './AudioControlWithPopover';
 import { searchOnlineDictionary, findCloseSuggestions } from '../utils/onlineDictionary';
 import { isKhmerText } from '../utils/khmerDictionaryMap';
 import { resolveDisplayPhonetic } from '../utils/phonetics';
@@ -130,24 +138,26 @@ export const VocabDictionary: React.FC<VocabDictionaryProps> = ({
   // Translation Direction: English ➔ Khmer ('en-to-kh') vs Khmer ➔ English ('kh-to-en')
   const [searchDirection, setSearchDirection] = useState<'en-to-kh' | 'kh-to-en'>('en-to-kh');
 
-  // Speech Speed Control: sequential cycle 1.0x (ធម្មតា) ➔ 0.75x (យឺតល្មម) ➔ 0.5x (យឺតខ្លាំង) ➔ 1.0x
-  const [speechRate, setSpeechRate] = useState<number>(1.0);
+  // Speech Speed & Voice Control (synced globally)
+  const [speechRate, setSpeechRate] = useState<number>(() => getSpeechRate());
+  const [voiceType, setVoiceType] = useState<VoiceType>(() => getVoiceType());
 
-  const handleCycleSpeed = (e?: React.MouseEvent) => {
-    e?.stopPropagation();
-    setSpeechRate((prev) => {
-      if (prev >= 0.95) return 0.75;
-      if (prev >= 0.7) return 0.5;
-      return 1.0;
+  useEffect(() => {
+    return subscribeAudioPrefs((prefs) => {
+      setSpeechRate(prefs.rate);
+      setVoiceType(prefs.voice);
     });
+  }, []);
+
+  const handleChangeSpeechRate = (rate: number) => {
+    setSpeechRate(rate);
+    persistSpeechRate(rate);
   };
 
-  // Sync speech rate if parent progress changes and has a customized value
-  useEffect(() => {
-    if (progress.speechRate && (progress.speechRate === 1.0 || progress.speechRate === 0.75 || progress.speechRate === 0.5)) {
-      setSpeechRate(progress.speechRate);
-    }
-  }, [progress.speechRate]);
+  const handleChangeVoiceType = (nextVoice: VoiceType) => {
+    setVoiceType(nextVoice);
+    persistVoiceType(nextVoice);
+  };
 
   // Input value vs Committed Search Query (Prevents auto-search on single letter 'f')
   const [searchInput, setSearchInput] = useState<string>('');
@@ -494,19 +504,21 @@ export const VocabDictionary: React.FC<VocabDictionaryProps> = ({
     performOnlineSearch(clean);
   };
 
-  // Audio pronunciation handler with customizable speed (supports slow 0.75x or normal)
-  const handleAudio = (item: VocabItem, rate?: number) => {
+  // Audio pronunciation handler with customizable speed & voice
+  const handleAudio = (item: VocabItem, rate?: number, voice?: VoiceType) => {
     const chosenRate = rate !== undefined ? rate : speechRate;
+    const chosenVoice = voice ?? voiceType;
     if (item.audioUrl) {
-      playAudioUrl(item.audioUrl, item.english, chosenRate);
+      playAudioUrl(item.audioUrl, item.english, chosenRate, chosenVoice);
     } else {
-      speakEnglish(item.english, chosenRate);
+      speakEnglish(item.english, chosenRate, chosenVoice);
     }
   };
 
-  const handleSentenceAudio = (sentence: string, rate?: number) => {
+  const handleSentenceAudio = (sentence: string, rate?: number, voice?: VoiceType) => {
     const chosenRate = rate !== undefined ? rate : speechRate;
-    speakEnglish(sentence, chosenRate);
+    const chosenVoice = voice ?? voiceType;
+    speakEnglish(sentence, chosenRate, chosenVoice);
   };
 
   const handleSelectSuggestion = (word: string) => {
@@ -1066,67 +1078,22 @@ export const VocabDictionary: React.FC<VocabDictionaryProps> = ({
                         </div>
                       </div>
 
-                      {/* Quick action buttons: Speaker, Interactive Sequential Speed Toggle (1.0x ➔ 0.75x ➔ 0.5x ➔ 1.0x), Save & Master */}
+                      {/* Quick action buttons: AudioControlWithPopover (Speed & Voice), Save & Master */}
                       <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
-                        {/* Audio Speaker Button (Plays at active speechRate) */}
-                        <button
-                          type="button"
-                          id={`btn-vocab-audio-${item.id}`}
-                          onClick={() => handleAudio(item, speechRate)}
-                          className="btn-vocab-audio p-2 sm:p-2.5 rounded-xl text-white shadow-2xs hover:shadow-xs transition-transform active:scale-95 cursor-pointer flex items-center justify-center shrink-0 hover:opacity-90"
-                          style={{ background: 'var(--theme-gradient)' }}
-                          title={
-                            isEn 
-                              ? `Listen to pronunciation (${speechRate}x ${speechRate === 1.0 ? 'Normal' : speechRate === 0.75 ? 'Slow' : 'Very Slow'})` 
-                              : `ស្តាប់ការបញ្ចេញសំឡេង (${speechRate}x ${speechRate === 1.0 ? 'ធម្មតា' : speechRate === 0.75 ? 'យឺតល្មម' : 'យឺតខ្លាំង'})`
-                          }
-                        >
-                          <Volume2 className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
-                        </button>
-
-                        {/* Interactive Speed Toggle Button (1.0x ➔ 0.75x ➔ 0.5x ➔ 1.0x) */}
-                        <button
-                          type="button"
-                          onClick={handleCycleSpeed}
-                          className={`px-2.5 py-1.5 sm:py-2 rounded-xl text-xs font-bold border transition-all active:scale-95 cursor-pointer flex items-center gap-1.5 shadow-2xs font-battambang select-none ${
-                            speechRate === 0.5
-                              ? 'bg-rose-50 text-rose-800 border-rose-300 ring-2 ring-rose-200/50'
-                              : speechRate === 0.75
-                              ? 'bg-amber-50 text-amber-900 border-amber-300 ring-2 ring-amber-200/50'
-                              : 'bg-white text-slate-700 border-purple-200/90 hover:bg-purple-50/80 hover:text-purple-900'
-                          }`}
+                        <AudioControlWithPopover
+                          playButtonId={`btn-vocab-audio-${item.id}`}
+                          align="right"
+                          speed={speechRate}
+                          onChangeSpeed={handleChangeSpeechRate}
+                          voice={voiceType}
+                          onChangeVoice={handleChangeVoiceType}
+                          onPlay={({ rate, voice }) => handleAudio(item, rate, voice)}
                           title={
                             isEn
-                              ? `Playback speed: ${speechRate}x. Click to change: 1.0x (Normal) ➔ 0.75x (Slow) ➔ 0.5x (Very Slow)`
-                              : `ល្បឿនបញ្ចេញសំឡេង: ${speechRate}x។ ចុចដើម្បីប្តូរ: 1.0x (ធម្មតា) ➔ 0.75x (យឺតល្មម) ➔ 0.5x (យឺតខ្លាំង)`
+                              ? `Listen to pronunciation (${speechRate}x)`
+                              : `ស្តាប់ការបញ្ចេញសំឡេង (${speechRate}x)`
                           }
-                        >
-                          {speechRate === 0.5 ? (
-                            <>
-                              <span className="text-sm leading-none">🐌</span>
-                              <span>0.5x</span>
-                              <span className="text-[11px] font-medium text-rose-700">
-                                {isEn ? 'Very Slow' : 'យឺតខ្លាំង'}
-                              </span>
-                            </>
-                          ) : speechRate === 0.75 ? (
-                            <>
-                              <span className="text-sm leading-none">🐢</span>
-                              <span>0.75x</span>
-                              <span className="text-[11px] font-medium text-amber-700">
-                                {isEn ? 'Slow' : 'យឺតល្មម'}
-                              </span>
-                            </>
-                          ) : (
-                            <>
-                              <span className="text-sm leading-none">⚡</span>
-                              <span>1.0x</span>
-                              <span className="text-[11px] font-medium text-slate-500">
-                                {isEn ? 'Normal' : 'ធម្មតា'}
-                              </span>
-                            </>
-                          )}
-                        </button>
+                        />
 
                         <button
                           type="button"
@@ -1198,20 +1165,23 @@ export const VocabDictionary: React.FC<VocabDictionaryProps> = ({
                               {(grp.exampleEn || grp.exampleKh) && (
                                 <div className="vocab-example-box pt-2 pb-2 px-3 border-t border-slate-200/60 dark:border-slate-700/60 text-xs space-y-1 bg-white/70 dark:bg-[#0F172A] rounded-xl border border-slate-100 dark:border-slate-800/80">
                                   {grp.exampleEn && (
-                                    <div className="flex items-center justify-between text-slate-800 dark:text-white font-medium">
+                                    <div className="flex items-center justify-between gap-2 text-slate-800 dark:text-white font-medium">
                                       <span className="vocab-example-en italic font-sans text-slate-800 dark:text-white font-medium leading-relaxed">"{grp.exampleEn}"</span>
-                                      <button
-                                        type="button"
-                                        onClick={() => handleSentenceAudio(grp.exampleEn!, speechRate)}
-                                        className="text-purple-600 dark:text-purple-300 hover:text-purple-800 dark:hover:text-white p-1 rounded-md hover:bg-purple-100/70 dark:hover:bg-purple-900/50 transition cursor-pointer shrink-0 ml-2"
+                                      <AudioControlWithPopover
+                                        compact
+                                        speakerOnly
+                                        align="right"
+                                        speed={speechRate}
+                                        onChangeSpeed={handleChangeSpeechRate}
+                                        voice={voiceType}
+                                        onChangeVoice={handleChangeVoiceType}
+                                        onPlay={({ rate, voice }) => handleSentenceAudio(grp.exampleEn!, rate, voice)}
                                         title={
                                           isEn 
-                                            ? `Listen to sentence (${speechRate}x ${speechRate === 1.0 ? 'Normal' : speechRate === 0.75 ? 'Slow' : 'Very Slow'})` 
-                                            : `ស្តាប់ប្រយោគ (${speechRate}x ${speechRate === 1.0 ? 'ធម្មតា' : speechRate === 0.75 ? 'យឺតល្មម' : 'យឺតខ្លាំង'})`
+                                            ? `Listen to sentence (${speechRate}x)` 
+                                            : `ស្តាប់ប្រយោគ (${speechRate}x)`
                                         }
-                                      >
-                                        <Volume2 className="w-3.5 h-3.5" />
-                                      </button>
+                                      />
                                     </div>
                                   )}
                                   {grp.exampleKh && (
@@ -1238,20 +1208,23 @@ export const VocabDictionary: React.FC<VocabDictionaryProps> = ({
                           {(item.exampleEn || item.exampleKh) && (
                             <div className="vocab-example-box pt-2 pb-2 px-3 border-t border-slate-200/60 dark:border-slate-700/60 text-xs space-y-1 bg-white/70 dark:bg-[#0F172A] rounded-xl border border-slate-100 dark:border-slate-800/80">
                               {item.exampleEn && (
-                                <div className="flex items-center justify-between text-slate-700 dark:text-white font-medium">
+                                <div className="flex items-center justify-between gap-2 text-slate-700 dark:text-white font-medium">
                                   <span className="vocab-example-en italic font-sans text-slate-800 dark:text-white font-medium leading-relaxed">"{item.exampleEn}"</span>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleSentenceAudio(item.exampleEn!, speechRate)}
-                                    className="text-slate-500 dark:text-purple-300 hover:text-purple-600 dark:hover:text-white p-1 rounded-md hover:bg-slate-100 dark:hover:bg-purple-900/50 transition cursor-pointer shrink-0 ml-2"
+                                  <AudioControlWithPopover
+                                    compact
+                                    speakerOnly
+                                    align="right"
+                                    speed={speechRate}
+                                    onChangeSpeed={handleChangeSpeechRate}
+                                    voice={voiceType}
+                                    onChangeVoice={handleChangeVoiceType}
+                                    onPlay={({ rate, voice }) => handleSentenceAudio(item.exampleEn!, rate, voice)}
                                     title={
                                       isEn 
-                                        ? `Listen to sentence (${speechRate}x ${speechRate === 1.0 ? 'Normal' : speechRate === 0.75 ? 'Slow' : 'Very Slow'})` 
-                                        : `ស្តាប់ប្រយោគ (${speechRate}x ${speechRate === 1.0 ? 'ធម្មតា' : speechRate === 0.75 ? 'យឺតល្មម' : 'យឺតខ្លាំង'})`
+                                        ? `Listen to sentence (${speechRate}x)` 
+                                        : `ស្តាប់ប្រយោគ (${speechRate}x)`
                                     }
-                                  >
-                                    <Volume2 className="w-3.5 h-3.5" />
-                                  </button>
+                                  />
                                 </div>
                               )}
                               {item.exampleKh && (

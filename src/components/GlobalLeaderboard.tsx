@@ -7,11 +7,14 @@ import {
   Medal,
   Award,
   Search,
+  Download,
 } from 'lucide-react';
 import { UserProgress, DifficultyLevel, UserRole } from '../types';
 import { loadMembers } from '../utils/memberStorage';
 import { getRegisteredAccounts } from '../utils/storage';
 import { sanitizeUserAvatarUrl } from '../utils/avatarUtils';
+import { loadBrandConfig } from '../utils/brandConfig';
+import { getThemeColorDef } from '../utils/themeEngine';
 import { DefaultSilhouetteAvatar } from './DefaultSilhouetteAvatar';
 import { RankShieldCrestSvg, CrownLaurelMedalSvg } from './LeaderboardRankBadges';
 
@@ -208,8 +211,154 @@ export const GlobalLeaderboard: React.FC<GlobalLeaderboardProps> = ({ progress }
     </div>
   );
 
+  const topThreeWinners = useMemo(
+    () =>
+      [topOne, topTwo, topThreeUser]
+        .map((u, idx) => (u ? { rank: idx + 1, user: u } : null))
+        .filter((item): item is { rank: number; user: LeaderboardUser } => item !== null),
+    [topOne, topTwo, topThreeUser]
+  );
+
+  const brandConfig = useMemo(() => loadBrandConfig(), []);
+  const schoolProgramTitle = formatLeaderboardName(brandConfig.appName || 'Angkor English Academy', true) || 'Angkor English Academy';
+  const issuedDateLabel = useMemo(
+    () =>
+      new Date().toLocaleDateString('en-US', {
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
+      }),
+    []
+  );
+
+  const themeAccentHex = useMemo(() => {
+    const defPrimary = getThemeColorDef(progress.themeColor || 'default').primary;
+    if (/^#[0-9a-f]{3,8}$/i.test(defPrimary)) return defPrimary;
+    if (typeof window !== 'undefined') {
+      const cssVar = getComputedStyle(document.documentElement).getPropertyValue('--primary').trim();
+      if (/^#[0-9a-f]{3,8}$/i.test(cssVar)) return cssVar;
+    }
+    return '#d97706';
+  }, [progress.themeColor]);
+
+  const rankingPdfTop3 = useMemo(
+    () =>
+      topThreeWinners.map(({ rank, user }) => ({
+        rank: rank === 1 ? 'Rank #1 - Champion' : rank === 2 ? 'Rank #2 - Silver' : 'Rank #3 - Bronze',
+        name: formatLeaderboardName(user.fullName, true),
+        xp: user.xp.toLocaleString(),
+        streak: `${user.streakDays} Days`,
+      })),
+    [topThreeWinners]
+  );
+
+  const downloadTop3Pdf = (
+    school: string,
+    top3: { rank: string; name: string; xp: string; streak?: string }[]
+  ) => {
+    const esc = (s: string) =>
+      (s || '')
+        .replace(/[^\x20-\x7E]/g, ' ')
+        .replace(/([()\\])/g, '\\$1')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+
+    const lines = [
+      `BT /F1 16 Tf 40 530 Td (${esc(school)} - TOP 3 RANKING) Tj`,
+      `/F1 12 Tf 0 -28 Td (Official Student Ranking) Tj`,
+      ...top3.map(
+        (w, i) =>
+          `0 ${i === 0 ? -36 : -26} Td (${esc(
+            `${w.rank}: ${w.name} | XP: ${w.xp}${w.streak ? ` | Streak: ${w.streak}` : ''}`
+          )}) Tj`
+      ),
+      `0 -48 Td (Secretary: ____________________     Principal: ____________________) Tj`,
+      'ET',
+    ].join('\n');
+
+    const stream = `stream\n${lines}\nendstream`;
+    const header = '%PDF-1.4\n';
+    const objects = [
+      '1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n',
+      '2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n',
+      '3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 842 595]/Resources<</Font<</F1 4 0 R>>>>/Contents 5 0 R>>endobj\n',
+      '4 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica-Bold>>endobj\n',
+      `5 0 obj<</Length ${stream.length}>>\n${stream}\nendobj\n`,
+    ];
+
+    let offset = header.length;
+    const offsets: number[] = [];
+    const body = objects
+      .map((obj) => {
+        offsets.push(offset);
+        offset += obj.length;
+        return obj;
+      })
+      .join('');
+
+    const xrefStart = offset;
+    const xrefEntries = offsets
+      .map((off) => `${String(off).padStart(10, '0')} 00000 n \n`)
+      .join('');
+    const pdf = `${header}${body}xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${xrefEntries}trailer<</Size ${
+      objects.length + 1
+    }/Root 1 0 R>>\nstartxref\n${xrefStart}\n%%EOF`;
+
+    const url = URL.createObjectURL(new Blob([pdf], { type: 'application/pdf' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'top-3-ranking.pdf';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const RankingPdfBtn = ({
+    accent = '#d97706',
+    school = 'Angkor English',
+    top3,
+  }: {
+    accent?: string;
+    school?: string;
+    top3: { rank: string; name: string; xp: string; streak?: string }[];
+  }) => {
+    const safeHex = /^#[0-9a-f]{3,8}$/i.test(accent) ? accent : '#d97706';
+    return (
+      <button
+        type="button"
+        id="btn-download-ranking-pdf"
+        onClick={() => top3.length > 0 && downloadTop3Pdf(school, top3)}
+        style={{ backgroundColor: safeHex }}
+        className="px-4 py-2 rounded-xl text-white text-xs font-bold shadow-sm hover:brightness-110 active:scale-95 transition cursor-pointer inline-flex items-center gap-1.5"
+      >
+        <Download className="w-3.5 h-3.5" />
+        <span>Download Ranking PDF</span>
+      </button>
+    );
+  };
+
   return (
     <div className={`space-y-5 ${isEn ? 'font-english' : 'font-khmer'}`}>
+      <style>{`
+        @media print {
+          @page { size: A4 landscape; margin: 14mm; }
+          body * { visibility: hidden !important; }
+          #leaderboard-top3-print-sheet,
+          #leaderboard-top3-print-sheet * { visibility: visible !important; }
+          #leaderboard-top3-print-sheet {
+            position: fixed !important;
+            inset: 0 !important;
+            width: 100% !important;
+            background: #ffffff !important;
+            color: #0f172a !important;
+            display: flex !important;
+            flex-direction: column !important;
+            justify-content: space-between !important;
+            padding: 12px !important;
+          }
+        }
+      `}</style>
       {/* Crisp Dark Header Banner */}
       <div className="bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-900 rounded-3xl p-5 sm:p-7 text-white shadow-lg border border-indigo-800/70">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -250,6 +399,18 @@ export const GlobalLeaderboard: React.FC<GlobalLeaderboardProps> = ({ progress }
       {/* Top 3 Podium: Row 1 Centered #1 Champion, Row 2 Side-by-Side #2 (Left) & #3 (Right) on Mobile + Desktop */}
       {topOne && !searchQuery && levelFilter === 'all' && (
         <div id="leaderboard-top-three-podium" className="space-y-4">
+          <div className="flex items-center justify-between gap-2 flex-wrap px-1">
+            <div className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+              <Crown className="w-4 h-4 text-amber-500" />
+              <span>{isEn ? 'Top 3 Podium Rankings' : 'ចំណាត់ថ្នាក់កំពូលទាំង ៣'}</span>
+            </div>
+
+            <RankingPdfBtn
+              accent={themeAccentHex}
+              school={schoolProgramTitle}
+              top3={rankingPdfTop3}
+            />
+          </div>
           {/* Row 1: Centered Rank #1 Champion (Crimson-Gold Shield + Gold Crown Laurel Frame) */}
           <div className="flex justify-center">
             <div
@@ -664,6 +825,66 @@ export const GlobalLeaderboard: React.FC<GlobalLeaderboardProps> = ({ progress }
           </div>
         )}
       </div>
+
+      {/* Hidden A4 Landscape Print Sheet for Browser Print */}
+      {topThreeWinners.length > 0 && (
+        <div
+          id="leaderboard-top3-print-sheet"
+          className="hidden print:flex flex-col justify-between bg-white text-slate-900 border-2 border-slate-800 rounded-2xl p-8"
+        >
+          <div className="text-center border-b border-slate-300 pb-4">
+            <div className="text-xs font-extrabold tracking-widest uppercase text-indigo-700">
+              {schoolProgramTitle}
+            </div>
+            <h1 className="text-2xl font-black text-slate-900 mt-1">
+              OFFICIAL TOP 3 STUDENT RANKING
+            </h1>
+            <p className="text-xs text-slate-600 mt-1">
+              Academic Excellence Leaderboard · Issued on {issuedDateLabel}
+            </p>
+          </div>
+
+          <div className="grid grid-cols-3 gap-5 my-6">
+            {topThreeWinners.map(({ rank, user }) => (
+              <div
+                key={user.id}
+                className="rounded-xl border-2 border-slate-300 bg-slate-50 p-5 text-center flex flex-col justify-between gap-3"
+              >
+                <div className="text-xs font-extrabold uppercase tracking-wider text-amber-700">
+                  {rank === 1 ? 'Rank #1 · Champion' : rank === 2 ? 'Rank #2 · Silver' : 'Rank #3 · Bronze'}
+                </div>
+                <div>
+                  <div className="text-lg font-black text-slate-900">
+                    {formatLeaderboardName(user.fullName, true)}
+                  </div>
+                  <div className="text-xs font-mono text-slate-500 mt-0.5">{user.displayIdentifier}</div>
+                </div>
+                <div className="grid grid-cols-2 gap-2 pt-3 border-t border-slate-200 text-xs">
+                  <div>
+                    <div className="text-[10px] font-bold text-slate-500 uppercase">Earned XP</div>
+                    <div className="font-black text-slate-900">{user.xp.toLocaleString()} XP</div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-bold text-slate-500 uppercase">Streak</div>
+                    <div className="font-black text-amber-700">{user.streakDays} Days</div>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-2 gap-16 pt-6 border-t border-slate-300 text-center text-xs">
+            <div>
+              <div className="h-10 border-b border-slate-700 w-56 mx-auto" />
+              <div className="font-bold text-slate-900 mt-2">Secretary</div>
+            </div>
+            <div>
+              <div className="h-10 border-b border-slate-700 w-56 mx-auto" />
+              <div className="font-bold text-slate-900 mt-2">Principal / Director</div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
